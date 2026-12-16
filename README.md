@@ -61,11 +61,9 @@ the installed version's help before selecting guidance.
    ledger, CRM or publisher recipe is required. Read the state and evidence limits,
    including an unknown result. A returned result does not establish presence.
 
-The skill is a short door: the first time your agent uses AgentLinkOps in a session it reads
-the full agent reference, which `agentlinkops skill` prints and
-https://agentlinkops.com/SKILL.md serves. Hosted monitoring is a private pilot, and access opens
-in stages; the local commands below need no account. The package is `agentlinkops` on npm, published by the
-`agentlinkops` account; the source is https://github.com/sunlover7/agentlinkops-cli.
+Run `agentlinkops skill` to read the [agent reference](https://agentlinkops.com/SKILL.md).
+The local check works without an account. You can [check a backlink in your browser](https://agentlinkops.com/tools/backlink-checker/) or [connect Claude Code or Codex](https://docs.agentlinkops.com/guides/connect-mcp).
+The `agentlinkops` account publishes the package on npm. [Browse the source](https://github.com/sunlover7/agentlinkops-cli).
 
 ## Install the CLI on its own
 
@@ -167,15 +165,16 @@ Local commands need no account. Sync pushes expectations and pulls events and ev
 references into the mirror. It never writes into `links.jsonl`.
 
 ```sh
-export AGENTLINKOPS_API_KEY=...   # from Agent access > Create API key in the hosted workspace
+export AGENTLINKOPS_API_KEY=...   # from Agent > Create API key in the hosted workspace
 agentlinkops connect --workspace WORKSPACE_ID --project-id PROJECT_ID --origin https://app.agentlinkops.com
 agentlinkops sync --dry-run
 agentlinkops sync
 ```
 
-Hosted access opens in stages: anyone can create an account at https://app.agentlinkops.com/sign-up,
-and an account outside the pilot is told it is waiting for access. The hosted checks, evidence store
-and MCP server are a separate service and are not part of this package.
+[Create an account](https://app.agentlinkops.com/sign-up) and verify your email to create a workspace.
+You can import a list or monitor one link you already know. Review the schedule and allowance before confirming.
+Hosted checks, the evidence store and the MCP server run separately from the local package.
+A new account does not include a funded supplier search.
 
 ## Citation commands
 
