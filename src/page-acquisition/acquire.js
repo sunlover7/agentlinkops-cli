@@ -32,16 +32,21 @@ export function createPageAcquisition({fetchImpl=globalThis.fetch,publicFetchSaf
 }
 
 /** One logical observation, with a shared absolute budget across direct and alternate routes. */
-export async function verifyWithAcquisition(inputs,options={},{verifyGroup,alternate=null,proxy=null,authorize=async()=>true,recoveryCapabilities={},renderAdmission,proxyAdmission,clock=Date.now}={}){
+export async function verifyWithAcquisition(inputs,options={},{verifyGroup,alternate=null,proxy=null,authorize=async()=>true,recoveryCapabilities={},renderAdmission,renderObservationAllowed,proxyAdmission,clock=Date.now}={}){
   const raw=settings=>({...settings,renderPage:undefined,compareRendered:false});
-  const transport=(provider,method)=>({capability:recoveryCapabilities[method]??{available:!!provider,reason:'disabled'},receipts:provider?.receipts,
+  const hasPublisherDenial = value => ['access_challenge','robots_access_challenge','robots_not_plain_text',
+    'possible_login_wall','source_http_401','source_http_403','source_http_451','robots_disallowed'].includes(value?.reason)
+    || value?.robots?.allowed === false || value?.sourceResponse?.challenge === true;
+  const sourceCheck = inputs.some(input => input.sourceUrl !== undefined);
+  const mayRecover = (_value, group) => !sourceCheck || !group.some(hasPublisherDenial);
+  const transport=(provider,method)=>({accepts:mayRecover,capability:recoveryCapabilities[method]??{available:!!provider,reason:'disabled'},receipts:provider?.receipts,
     execute:settings=>verifyGroup(inputs,{...raw(settings),fetchImpl:(url,requestOptions)=>provider.fetch(url,{...requestOptions,deadlineAt:settings.deadlineAt}),
       captureTransport:{id:method,version:'alo-public-node-v1'}})});
   return runRecovery({purpose:options.acquisitionPurpose??'customer_monitor',options,authorize,clock,
     directFailure:reason=>inputs.map(input=>input.sourceUrl===undefined?unknownTargetObservation(input,{now:options.now,reason}):unknownLinkObservation(input,{now:options.now,reason})),
     executeDirect:settings=>verifyGroup(inputs,raw(settings)),routes:{
       node_http:transport(alternate,'node_http'),proxy_http:{...transport(proxy,'proxy_http'),admit:proxyAdmission},
-      node_browser:{capability:recoveryCapabilities.node_browser??{available:!!options.renderPage,reason:'disabled'},admit:renderAdmission,
+      node_browser:{capability:recoveryCapabilities.node_browser??{available:!!options.renderPage,reason:'disabled'},admit:renderAdmission, accepts:(value,group)=>mayRecover(value,group) && (!renderObservationAllowed || renderObservationAllowed(value)),
         receipts:options.renderPage?.receipts,execute:async(settings,previous,indices)=>{
           const observed=await verifyRenderedLinks(indices.map(i=>inputs[i]),indices.map(i=>previous[i]),settings);
           const next=[...previous];indices.forEach((index,i)=>{next[index]=observed[i];});return next;

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "skill": "agentlinkops-discovery",
   "pack": "product",
-  "contractSha256": "7bdf0456165bc5569d6f9c9c4735aa00323620c94f7c48f2b51729590657021d",
+  "contractSha256": "db9b67d12d5cacb9b9889d0d30b08bd0289e986f1a7499892bdb3adc27a3b1ea",
   "sourceManifest": [
     {
       "path": "references/cli.md",
@@ -18,7 +18,7 @@
     },
     {
       "path": "references/reports.md",
-      "sha256": "6af4424c2a081195cb57c995cba1cd7695bafbef0a5226c8bcd64ed1aca4c15d"
+      "sha256": "44d8808e70283ca7f772f27b713b96b27b7240cd60bb96a79f3997c87b18ef32"
     },
     {
       "path": "scripts/agentlinkops.py",
@@ -80,7 +80,7 @@
     },
     {
       "path": "references/portable/references/reports.md",
-      "sha256": "4e9a626857d6cf67ca1e7d1a17373db4ded4052f389dc81e71829133f53b2945"
+      "sha256": "a9314025c2289d3004c590e4da34a9f024587fd79dd5817e9fd27709208e52aa"
     },
     {
       "path": "references/portable/scripts/agentlinkops.py",

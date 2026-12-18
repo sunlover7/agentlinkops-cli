@@ -43,7 +43,7 @@ test('AIO default tariff is reserved for transport failures without supplier cos
 test('AIO injected fixture preserves provider sources and exact request provenance', async () => {
   let request;
   const run = await engine(copy(),{fetchImpl:async(url,init)=>{request={url,init};return Response.json(copy());}}).run({prompt});
-  assert.equal(run.citations.length,4); assert.equal(run.provider,'dataforseo-serp'); assert.equal(run.provenance.query,prompt);
+  assert.equal(run.citations.length,4); assert.equal(run.provider,'licensed_search'); assert.equal(run.provenance.query,prompt);
   assert.equal(run.provenance.task_id,fixture.tasks[0].id); assert.equal(run.provenance.location_code,2840); assert.equal(run.provenance.device,'desktop');
   assert.equal(request.url,'https://api.dataforseo.com/v3/serp/google/organic/live/advanced'); assert.equal(request.init.redirect,'error');
   assert.deepEqual(JSON.parse(request.init.body),[{keyword:prompt,location_code:2840,language_code:'en',device:'desktop',depth:10,load_async_ai_overview:false}]);

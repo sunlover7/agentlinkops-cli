@@ -88,6 +88,7 @@ test('citation run: AIO without credentials refuses before writing observations'
   const panelPath = await writePanel(cwd, panel({}, { engines: [{ engine: 'google-aio' }] }));
   const code = await citationMain(['run', panelPath], { cwd, out, err: errs, env: {} });
   assert.equal(code, 2);
-  assert.match(errLines.join('\n'), /requires DATAFORSEO_LOGIN/);
+  assert.match(errLines.join('\n'), /requires AGENTLINKOPS_AIO_LOGIN and AGENTLINKOPS_AIO_PASSWORD/);
+  assert.doesNotMatch(errLines.join('\n'), /data(?:for|4)seo/i);
   await assert.rejects(readFile(join(cwd, '.agentlinkops/citations-observations.jsonl')), { code: 'ENOENT' });
 });

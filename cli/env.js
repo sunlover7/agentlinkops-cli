@@ -72,3 +72,12 @@ export function resolveEnv(env = process.env, options = {}) {
   }
   return { values, sources };
 }
+
+// Keep login/password pairs from the same configuration. A partially supplied
+// current pair is incomplete, even when the machine has older credentials.
+export function aioCredentials(env) {
+  const current = env.AGENTLINKOPS_AIO_LOGIN !== undefined || env.AGENTLINKOPS_AIO_PASSWORD !== undefined;
+  const login = current ? env.AGENTLINKOPS_AIO_LOGIN : env.DATAFORSEO_LOGIN;
+  const password = current ? env.AGENTLINKOPS_AIO_PASSWORD : env.DATAFORSEO_PASSWORD;
+  return login && password ? {login,password} : null;
+}

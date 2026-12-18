@@ -1,7 +1,9 @@
+import {EXEC_COMMAND_MAX_LENGTH} from '../shared/exec-grammar.js';
 // Toolsets, tiers, the card-catalog manifest, the meta tools and the exposure views, derived
 // from registry metadata. Pure: no cloud, filesystem or service imports, so the measurement
 // script, the MCP router, the CLI index and the generators all read the same definitions.
 // Rules: docs/technical/AGENT-SURFACE-CONTRACT.md (DP-0036).
+import {releaseFeatureEnabled} from '../shared/release-features.js';
 
 export const TOOLSETS = ['monitoring','classification','evidence','rank','licensed','discovery','baseline','library','competitors','competitor-comparison','internal-links','reports','workspace','notifications','webhooks','admission','disavow','lifecycle','campaigns','digests','citations'];
 
@@ -12,17 +14,19 @@ export const TOOLSET_SUMMARIES = {
   admission: 'Project rules, URL previews and retained admission decisions.',
   disavow: 'Propose, review and export website disavow rules; check the copy Google holds (handoffs).',
   lifecycle: 'Placement costs, expiry, renewals, currency and client link reports.',
-  campaigns: 'Campaign contacts and supplied outreach outcomes.',
+  campaigns: 'Bulk prospect saves and checks, campaign contacts and supplied outreach outcomes.',
   digests: 'Own-address digest delivery history and exact retained events.',
   monitoring: 'Watch earned links and destination URLs: create, list, update, import, export, recheck.',
   classification: 'Manual link types and tags with retained placement context and metadata.',
   evidence: 'What a check observed: histories, snapshots, change feeds, check jobs, published contacts.',
-  rank: 'Synthetic DataForSEO rank schedules and dated history; hosted collection disabled.',
+  rank: 'Synthetic backlink index rank schedules and dated history; hosted collection disabled.',
   licensed: 'Licensed source-search evidence and charge custody; operator admission required.',
   discovery: 'Import candidate rows, read stored runs, verify selected candidates, enroll them.',
   baseline: 'Scoped backlink baselines; new live work requires admission in this deployment.',
   library: 'Read and export the coverage-stated opportunity library.',
-  competitors: 'Competitor sets; dated inventories, exclusions and scheduled refresh where enabled.',
+  competitors: releaseFeatureEnabled('scheduledCompetitorRefresh')
+    ? 'Competitor sets, dated inventories, exclusions and scheduled refresh.'
+    : 'Competitor sets, dated inventories and exclusions.',
   'competitor-comparison': 'Saved competitor lookups side by side, one referring-site matrix, suggested and rejected competitors.',
   'internal-links': 'Owned-site page inventories, bounded captures, internal-link health and graph evidence.',
   reports: 'Placement chronology, service assurance, backlink and domain-mix reports.',
@@ -51,6 +55,11 @@ const NAME_TOOLSET = {
 export function toolsetOf(name, binding = {}, category = null) {
   return binding.toolset ?? NAME_TOOLSET[name] ?? CATEGORY_TOOLSET[category] ?? 'workspace';
 }
+// Resolve a catalog name for display and format selection. Send the original name
+// to the server so its alias translator sees the corresponding original arguments.
+export const resolveCatalogCommand = (commands, name) =>
+  commands.find(c => c.name === name) ?? commands.find(c => c.aliases?.includes(name)) ?? null;
+
 export function tierOf(name, binding = {}) {
   return binding.tier ?? (CORE_DEFAULT.includes(name) ? 'core' : 'deferred');
 }
@@ -118,14 +127,14 @@ export const CODE_LIMITS = { outputChars:24000, timeoutMs:30000, maxCalls:200 };
 // learned them, unlisted.
 export const EXEC_TOOL = {
   name: 'exec',
-  description: 'Run any AgentLinkOps command through one CLI-style command string: search finds commands by task, describe shows an exact schema, call runs it (reads and writes, under this connection\'s scopes). Find with search, describe once, then call and reuse the schema; never guess a schema. One command per call; several exec calls can run in parallel.',
+  description: 'Run AgentLinkOps commands. whoami shows the connected workspace and granted scopes. Search by task, describe once for schema and scope, then call and reuse the schema. One command per call.',
   readOnly: false,
   inputSchema: {
     type: 'object',
     properties: {
       command: {
-        type: 'string', minLength: 1, maxLength: 8000,
-        description: 'CLI-style command. Verbs: search [--toolset T] [--limit N] <words>; tools [toolset]; describe [--output-schema] [--examples] <name>...; schema <name> [<field.path>]; call [--json] <name> <json_input>. --json returns full rows instead of the concise projection. A schema larger than the context budget is summarized; drill any field carrying a hint with schema <name> <field.path>. Unknown name: run search <words>.',
+        type: 'string', minLength: 1, maxLength: EXEC_COMMAND_MAX_LENGTH,
+        description: 'CLI-style command. Verbs: whoami; search [--toolset T] [--limit N] <words>; tools [toolset]; describe [--output-schema] [--examples] <name>...; schema <name> [<field.path>]; call [--json] [--workspace ID] <name> <json_input>. --json requests full rows. --workspace asserts the connected workspace. A schema larger than the context budget is summarized; drill any field carrying a hint with schema <name> <field.path>. Unknown name: run search <words>.',
       },
     },
     required: ['command'],
@@ -138,8 +147,11 @@ export const EXEC_TOOL = {
 // hidden, so a client that calls it gets the stable configuration error rather than not-found.
 // Launch-closed families (src/launch-listing.js) are filtered before views and stay callable.
 export const VIEW_BUDGETS = {
-  default: { definitions:1, tokens:3500 },
+  default: { definitions:1, tokens:1000 },
+  managed: { definitions:4, tokens:2500 },
+  'managed:readonly': { definitions:3, tokens:1800 },
   toolset: { definitions:22, tokens:8000 },
+  workspace: { definitions:23, tokens:8000 },
   code: { definitions:3, tokens:2000 },
   manifest: { tokens:2500 },
 };
@@ -151,7 +163,7 @@ export function viewMembers(entries, view) {
   // DP-0059: the default view lists exactly one tool, exec. Every command (core tier included)
   // stays registered and callable there through exec call and by a direct tools/call.
   if (view === 'default') return [];
-  if (view === 'code') return [];
+  if (view === 'code' || view === 'managed') return [];
   const m = /^toolset:([a-z]+(?:-[a-z]+)*)(:readonly)?$/.exec(view);
   if (!m) throw new Error(`Unknown view ${view}`);
   const members = visible.filter(e => e.toolset === m[1] || e.tier === 'core');
@@ -159,5 +171,5 @@ export function viewMembers(entries, view) {
 }
 export function viewNames(entries) {
   const toolsets = [...new Set(entries.map(e => e.toolset))].sort();
-  return ['default','all','readonly','code', ...toolsets.flatMap(t => [`toolset:${t}`, `toolset:${t}:readonly`])];
+  return ['default','all','readonly','code','managed', ...toolsets.flatMap(t => [`toolset:${t}`, `toolset:${t}:readonly`])];
 }

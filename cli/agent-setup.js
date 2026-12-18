@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { parseArgs } from "./args.js";
 import { ConfigError } from "./config.js";
-import { AGENT_CLIENTS, clientById } from "../shared/agent-clients.js";
+import { AGENT_CLIENTS, MCP_MODES, clientById } from "../shared/agent-clients.js";
 import { NUDGE } from "./skill.js";
 import { STORED_KEY } from "./key-store.js";
 
@@ -27,9 +27,12 @@ import { STORED_KEY } from "./key-store.js";
 // a pasted key outside the repository. It is idempotent, never overwrites a file it did not write,
 // and prints exactly what changed. `agent status` reports what is installed without touching anything.
 const USAGE =
-  "agent setup [--client ID ...] [--scope project|user] [--origin URL] [--pack DIR] [--skill ID ...] [--recipe ID ...] [--all-skills] [--dry-run] [--json] | agent status [--json] | agent remove [--skill ID ...] [--recipe ID ...] [--scope project|user] [--apply] [--json] | agent recover [--scope project|user] [--apply] [--json]";
+  "agent setup [--client ID ...] [--mode managed|readonly|autonomous|all] [--scope project|user] [--origin URL] [--pack DIR] [--skill ID ...] [--recipe ID ...] [--all-skills] [--dry-run] [--json] | agent status [--scope project|user] [--origin URL] [--json] | agent remove [--skill ID ...] [--recipe ID ...] [--scope project|user] [--apply] [--json] | agent recover [--scope project|user] [--apply] [--json]";
 export const DEFAULT_ORIGIN = "https://app.agentlinkops.com";
 export const SERVER_NAME = "agentlinkops";
+function mcpView(url, origin) {
+  return Object.values(MCP_MODES).find((view) => url === origin + view);
+}
 const RECEIPT = ".agentlinkops/agent-setup.json";
 const SHARED = Symbol("package siblings");
 const SELECTION = Symbol("selected payloads");
@@ -396,49 +399,21 @@ function mcpEntry(client, url) {
       return { url };
   }
 }
-export async function planMcp(client, { cwd, home, origin, scope }) {
-  const url = `${origin}${client.view}`;
+export async function planMcp(client, { cwd, home, origin, scope, mode, receipt }) {
+  const file = configFile(client, cwd, home, scope);
+  const owned = receipt?.mcp?.[file];
+  const selected = mode ?? receipt?.manualModes?.[client.id];
+  const url = origin + (MCP_MODES[selected] ?? mcpView(owned?.url, origin) ?? client.view);
   const entry = mcpEntry(client, url);
-  const userScope = client.mcp.scope === "user" || scope === "user";
-  const expanded = expand(client.mcp.file, home);
-  const file = isAbsolute(expanded)
-    ? expanded
-    : join(userScope ? home : cwd, expanded);
-  if (client.mcp.format === "toml-mcp_servers") {
-    const prior = await bytesAt(file),
-      text = prior?.toString("utf8") ?? "";
-    const table = `[mcp_servers.${SERVER_NAME}]`;
-    if (text.includes(table))
-      return {
-        file,
-        action: text.includes(`url = "${url}"`) ? "unchanged" : "conflict",
-        entry,
-        url,
-        note: text.includes(`url = "${url}"`)
-          ? undefined
-          : `${table} already exists with a different url; edit it by hand.`,
-      };
-    return {
-      file,
-      action: "write",
-      entry,
-      url,
-      beforeHash: prior === null ? null : sha256(prior),
-      text: `${text.length && !text.endsWith("\n") ? `${text}\n` : text}\n${table}\nurl = "${url}"\n`,
-    };
-  }
   if (client.mcp.format === "yaml-mcp_servers")
     return {
       file,
       action: "printed",
       entry,
       url,
-      snippet: `mcp_servers:\n  ${SERVER_NAME}:\n    url: ${url}\n`,
+      snippet: `mcp_servers:\n  ${SERVER_NAME}:\n    url: ${url}\n    auth: oauth\n`,
     };
-  if (
-    client.id === "claude-code" &&
-    (client.mcp.scope === "user" || scope === "user")
-  )
+  if (client.id === "claude-code" && scope === "user")
     return {
       file: expand("~/.claude.json", home),
       action: "printed",
@@ -446,41 +421,36 @@ export async function planMcp(client, { cwd, home, origin, scope }) {
       url,
       snippet: `claude mcp add --transport http --scope user ${SERVER_NAME} ${url}`,
     };
-  const prior = await bytesAt(file),
-    text = prior?.toString("utf8") ?? null;
-  let config = {};
-  if (text !== null) {
-    try {
-      config = JSON.parse(text);
-    } catch {
-      return {
-        file,
-        action: "conflict",
-        entry,
-        url,
-        note: "existing file is not valid JSON; edit it by hand.",
-      };
-    }
-  }
-  const servers = config.mcpServers ?? {};
-  const current = servers[SERVER_NAME];
-  if (current && JSON.stringify(current) === JSON.stringify(entry))
-    return { file, action: "unchanged", entry, url };
-  if (current)
-    return {
-      file,
-      action: "conflict",
-      entry,
-      url,
-      note: `mcpServers.${SERVER_NAME} already exists with a different entry; edit it by hand.`,
+
+  const prior = await bytesAt(file);
+  const section = inspectMcp(client, prior);
+  const conflict = {
+    file, action: "conflict", entry, url,
+    // Only recognized routes on the caller's origin are safe to echo.
+    observedView: mcpView(section?.url, origin) ? section.url : null,
+    note: `Cannot safely update ${SERVER_NAME} in ${file}. Check its URL and settings or edit it by hand.`,
+  };
+  // Changing the mode is not authority to move an installation to a new origin,
+  // replace user edits, or take ownership of another workspace's shared config.
+  if (!section) return conflict;
+  if (owned && !mcpView(owned.url, origin)) return conflict;
+  if (owned && !section.insert && section.url !== owned.url) return conflict;
+  let text;
+  if (section.insert) {
+    text = section.insert(entry);
+  } else {
+    if (!mcpView(section.url, origin)) return conflict;
+    if (!mode || section.url === url) return {
+      file, action: "unchanged", entry: mcpEntry(client, section.url), url: section.url,
+      observedView: section.url, expectedView: url,
     };
+    if (!owned) return conflict;
+    text = section.replace(url);
+  }
   return {
-    file,
-    action: "write",
-    entry,
-    url,
+    file, action: "write", entry, url,
     beforeHash: prior === null ? null : sha256(prior),
-    text: `${JSON.stringify({ ...config, mcpServers: { ...servers, [SERVER_NAME]: entry } }, null, 2)}\n`,
+    text,
   };
 }
 
@@ -497,21 +467,81 @@ function configFile(client, cwd, home, scope) {
 }
 function validMcpOwnership(path, record, cwd, home, scope) {
   const client = clientById(record?.client);
+  let origin;
+  try {
+    origin = new URL(record.url).origin;
+  } catch {
+    return false;
+  }
   return (
-    client &&
+    client && !(client.id === "claude-code" && scope === "user") &&
     record.format === client.mcp.format &&
     path === configFile(client, cwd, home, scope) &&
     ["mcpServers-json", "mcpServers-httpUrl", "toml-mcp_servers"].includes(
       record.format,
     ) &&
-    typeof record.url === "string" &&
-    /^https?:\/\//u.test(record.url) &&
-    !/[\r\n"\\]/u.test(record.url)
+    /^https?:\/\//u.test(origin) && !!mcpView(record.url, origin)
   );
 }
+
+// Setup, status, mode changes and removal share one parser. Only edit the
+// exact URL token of a recognized, installer-owned entry. Never reserialize
+// another client's settings, which may include integers outside JS precision.
+function inspectMcp(client, prior) {
+  const text = prior?.toString("utf8") ?? "";
+  if (prior && !Buffer.from(text).equals(prior)) return null;
+  if (client.mcp.format === "toml-mcp_servers") return inspectTomlMcp(text);
+  if (prior === null) return {
+    insert: (entry) => JSON.stringify({ mcpServers: { [SERVER_NAME]: entry } }, null, 2) + "\n",
+  };
+  let config;
+  try {
+    config = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  return inspectJsonMcp(client, text, config);
+}
+
+function inspectTomlMcp(text) {
+  const header = `[mcp_servers.${SERVER_NAME}]`;
+  // Multiline strings, dotted assignments, quoted/nested/duplicate sections
+  // and inline tables are outside the small TOML subset written here.
+  if (text.includes('"""') || text.includes("'''")) return null;
+  const lines = text.split(/(?<=\n)/u);
+  const matches = [];
+  for (const [index, line] of lines.entries()) {
+    // Escaped keys can spell the same server name without a literal match.
+    if (/^\s*[^#=]*\\[uU][0-9a-fA-F]{4}/u.test(line)) return null;
+    if (/^\s*\[.*mcp_servers.*agentlinkops(?![a-zA-Z0-9_-])/u.test(line))
+      matches.push(index);
+    if (/^\s*["']?mcp_servers["']?\s*(?:=|\.\s*["']?agentlinkops(?![a-zA-Z0-9_-]))/u.test(line) ||
+        /^\s*["']?agentlinkops["']?\s*[.=]/u.test(line)) return null;
+  }
+  if (!matches.length) return {
+    insert: ({ url }) => `${text.length && !text.endsWith("\n") ? text + "\n" : text}\n${header}\nurl = "${url}"\n`,
+  };
+  if (matches.length !== 1) return null;
+  const start = matches[0];
+  let end = start + 1;
+  while (end < lines.length && !/^\s*\[/u.test(lines[end])) end++;
+  const section = lines.slice(start, end).join("");
+  const prefix = header + '\nurl = "';
+  const body = section.trimEnd();
+  if (!body.startsWith(prefix) || !body.endsWith('"')) return null;
+  const url = body.slice(prefix.length, -1);
+  if (!url || /[\r\n"\\]/u.test(url)) return null;
+  const before = lines.slice(0, start).join(""), after = lines.slice(end).join("");
+  return {
+    url,
+    replace: (next) => before + prefix + next + section.slice(prefix.length + url.length) + after,
+    remove: () => before + after,
+  };
+}
+
 // Locate the owned JSON property without serializing foreign fields (including
 // large numbers, duplicate foreign keys, whitespace and their exact bytes).
-function removeJsonMcpSection(text) {
+function inspectJsonMcp(client, text, config) {
   const tokens = [
     ...text.matchAll(/"(?:\\[\s\S]|[^"\\])*"|[{}\[\],:]|[^\s{}\[\],:]+/gu),
   ].map((m) => ({ text: m[0], start: m.index, end: m.index + m[0].length }));
@@ -541,75 +571,52 @@ function removeJsonMcpSection(text) {
     }
     return result;
   }
-  const roots = members(0)?.filter((m) => m.name === "mcpServers");
-  if (roots?.length !== 1) return null;
+  function insertion(at, fields, root) {
+    const end = fields.at(-1)?.end ?? tokens[at].end;
+    const prefix = (fields.length ? "," : "") + (root ? '"mcpServers":{' : "");
+    return {
+      insert: (entry) => text.slice(0, end) + prefix +
+        `"${SERVER_NAME}":${JSON.stringify(entry)}` + (root ? "}" : "") + text.slice(end),
+    };
+  }
+  const root = members(0);
+  if (!root) return null;
+  const roots = root.filter((m) => m.name === "mcpServers");
+  if (!roots.length) return insertion(0, root, true);
+  if (roots.length !== 1) return null;
   const servers = members(roots[0].valueIndex);
-  const owned = servers?.filter((m) => m.name === SERVER_NAME);
-  if (owned?.length !== 1) return null;
+  if (!servers) return null;
+  const owned = servers.filter((m) => m.name === SERVER_NAME);
+  if (!owned.length) return insertion(roots[0].valueIndex, servers, false);
+  if (owned.length !== 1) return null;
   const fields = members(owned[0].valueIndex);
   if (!fields || new Set(fields.map((m) => m.name)).size !== fields.length)
     return null;
+  const current = config.mcpServers[SERVER_NAME];
+  const key = client.mcp.format === "mcpServers-httpUrl" ? "httpUrl" : "url";
+  const url = current[key];
+  if (typeof url !== "string" || !isDeepStrictEqual(current, mcpEntry(client, url)))
+    return null;
+  const token = tokens[fields.find((m) => m.name === key).valueIndex];
   const at = servers.indexOf(owned[0]);
   const start =
     at === servers.length - 1 && at > 0 ? servers[at - 1].end : owned[0].start;
   const end = at < servers.length - 1 ? servers[at + 1].start : owned[0].end;
-  return text.slice(0, start) + text.slice(end);
+  return {
+    url,
+    replace: (next) => text.slice(0, token.start) + JSON.stringify(next) + text.slice(token.end),
+    remove: () => text.slice(0, start) + text.slice(end),
+  };
 }
 
 async function planMcpRemoval(path, record) {
   const before = await bytesAt(path);
   if (before === null) return { absent: true };
-  const text = before.toString("utf8");
-  let next;
-  if (record.format === "toml-mcp_servers") {
-    if (text.includes('"""') || text.includes("'''"))
-      return { preserved: true };
-    const header = `[mcp_servers.${SERVER_NAME}]`;
-    const lines = text.split(/(?<=\n)/u);
-    const matches = lines
-      .map((line, index) => (line.trim() === header ? index : -1))
-      .filter((i) => i >= 0);
-    // Nested/quoted/duplicate definitions require manual review. This bounded
-    // writer owns only the exact simple table it generated, not arbitrary TOML.
-    const related = lines.filter((line) =>
-      /^\s*\[.*mcp_servers.*agentlinkops/u.test(line),
-    );
-    if (!matches.length && !related.length) return { absent: true };
-    if (matches.length !== 1 || related.length !== 1)
-      return { preserved: true };
-    const start = matches[0];
-    let end = start + 1;
-    while (end < lines.length && !/^\s*\[/u.test(lines[end])) end++;
-    const section = lines.slice(start, end).join("");
-    if (section.trimEnd() !== `${header}\nurl = "${record.url}"`)
-      return { preserved: true };
-    next = lines.slice(0, start).join("") + lines.slice(end).join("");
-  } else {
-    let config;
-    try {
-      config = JSON.parse(text);
-    } catch {
-      return { preserved: true };
-    }
-    if (!config || typeof config !== "object" || Array.isArray(config))
-      return { preserved: true };
-    const servers = config.mcpServers;
-    if (servers === undefined) return { absent: true };
-    if (!servers || typeof servers !== "object" || Array.isArray(servers))
-      return { preserved: true };
-    if (!Object.hasOwn(servers, SERVER_NAME)) return { absent: true };
-    if (
-      !isDeepStrictEqual(
-        servers[SERVER_NAME],
-        mcpEntry(clientById(record.client), record.url),
-      )
-    )
-      return { preserved: true };
-    next = removeJsonMcpSection(text);
-    if (next === null) return { preserved: true };
-  }
+  const section = inspectMcp(clientById(record.client), before);
+  if (section?.insert) return { absent: true };
+  if (!section || section.url !== record.url) return { preserved: true };
   return {
-    operation: { path, bytes: Buffer.from(next), expected: sha256(before) },
+    operation: { path, bytes: Buffer.from(section.remove()), expected: sha256(before) },
   };
 }
 
@@ -672,7 +679,12 @@ function locations(cwd, home, scope) {
       base,
       scope === "user" ? ".agentlinkops/agent-setup-user.json" : RECEIPT,
     ),
-    journal: join(base, `.agentlinkops/agent-setup-${scope}.journal.json`),
+    // Rollback data includes entire config files with unrelated settings and
+    // possibly credentials. Never stage those bytes in the project.
+    journal: join(home, ".agentlinkops", scope === "user"
+      ? "agent-setup-user.journal.json"
+      : `agent-setup-project-${sha256(cwd)}.journal.json`),
+    legacy: scope === "project" ? join(cwd, ".agentlinkops/agent-setup-project.journal.json") : null,
     lock: join(base, `.agentlinkops/agent-setup-${scope}.lock`),
   };
 }
@@ -700,8 +712,7 @@ function allowedPath(path, cwd, home, receiptPath, controls = true) {
   }
   return false;
 }
-async function readReceipt(path, cwd, home) {
-  const bytes = await bytesAt(path);
+function readReceipt(bytes, path, cwd, home, scope) {
   if (bytes === null) return null;
   let value;
   try {
@@ -729,11 +740,19 @@ async function readReceipt(path, cwd, home) {
     (!value.mcp ||
       typeof value.mcp !== "object" ||
       Array.isArray(value.mcp) ||
+      value.scope !== scope ||
       Object.entries(value.mcp).some(
-        ([p, r]) => !validMcpOwnership(p, r, cwd, home, value.scope),
+        ([p, r]) => !validMcpOwnership(p, r, cwd, home, scope),
       ))
   )
     throw new ConfigError("Installer MCP ownership receipt is invalid.");
+  if (value.manualModes !== undefined &&
+      (!value.manualModes || typeof value.manualModes !== "object" ||
+       Array.isArray(value.manualModes) || value.scope !== scope ||
+       Object.entries(value.manualModes).some(([id, mode]) =>
+         !(id === "hermes" || (id === "claude-code" && scope === "user")) ||
+         typeof mode !== "string" || !Object.hasOwn(MCP_MODES, mode))))
+    throw new ConfigError("Installer manual MCP mode receipt is invalid.");
   return value;
 }
 async function syncDirectory(path) {
@@ -805,7 +824,7 @@ async function transaction(paths, operations, { cwd, home, afterOperation }) {
   try {
     await lock.writeFile(JSON.stringify({ pid: process.pid }));
     await lock.sync();
-    if (await bytesAt(paths.journal))
+    if (await bytesAt(paths.journal) || (paths.legacy && await bytesAt(paths.legacy)))
       throw new ConfigError(
         "An interrupted installer transaction exists; recover first.",
       );
@@ -957,17 +976,29 @@ export async function agentMain(
     throw new ConfigError(USAGE);
   const allowed =
     sub === "setup"
-      ? ["_", "client", "scope", "origin", "pack", "skill", "recipe", "all-skills", "dry-run", "json"]
+      ? ["_", "client", "scope", "mode", "origin", "pack", "skill", "recipe", "all-skills", "dry-run", "json"]
       : sub === "remove"
         ? ["_", "scope", "apply", "skill", "recipe", "json"]
         : sub === "recover" ? ["_", "scope", "apply", "json"]
-        : ["_", "json"];
+        : ["_", "scope", "origin", "json"];
   if (Object.keys(args).some((k) => !allowed.includes(k)))
     throw new ConfigError(USAGE);
+  // parseArgs keeps only the last scalar. Reject ambiguous flags before any
+  // file access so a malformed preview cannot fall through to installation.
+  for (const key of ["dry-run", "all-skills", "apply", "json"]) {
+    if (args[key] === undefined) continue;
+    const flag = "--" + key;
+    if (args[key] !== true ||
+        argv.filter((arg) => arg === flag || arg.startsWith(flag + "=")).length !== 1)
+      throw new ConfigError(`${flag} is a boolean flag. Use it once without a value.`);
+  }
+  const mode = args.mode;
+  if (mode !== undefined && (
+    typeof mode !== "string" || !Object.hasOwn(MCP_MODES, mode) ||
+    argv.filter((arg) => /^--mode(?:=|$)/u.test(arg)).length !== 1
+  )) throw new ConfigError("--mode requires one of managed, readonly, autonomous or all.");
   const skillIds = selectionIds(args.skill, "skill");
   const recipeIds = selectionIds(args.recipe, "recipe");
-  if (args["all-skills"] !== undefined && args["all-skills"] !== true)
-    throw new ConfigError("--all-skills is a boolean flag.");
   const json = args.json === true || !isTTY;
   const scope = args.scope ?? "project";
   if (!["project", "user"].includes(scope))
@@ -1000,6 +1031,13 @@ export async function agentMain(
   await safePath(cwd);
   await safePath(home);
   const paths = locations(cwd, home, scope);
+  if (sub !== "status" && paths.legacy && await bytesAt(paths.legacy)) {
+    if (sub !== "recover")
+      throw new ConfigError("An interrupted installer transaction exists; recover first.");
+    if (await bytesAt(paths.journal))
+      throw new ConfigError("Multiple recovery journals found. Inspect both before recovery.");
+    paths.journal = paths.legacy;
+  }
   if (sub === "recover") {
     const report = await recover(paths, {
       cwd,
@@ -1009,7 +1047,9 @@ export async function agentMain(
     out(JSON.stringify(report, null, 2));
     return 0;
   }
-  const receipt = await readReceipt(paths.receipt, cwd, home);
+  const receiptBytes = await bytesAt(paths.receipt);
+  const receipt = readReceipt(receiptBytes, paths.receipt, cwd, home, scope);
+  const receiptHash = receiptBytes === null ? null : sha256(receiptBytes);
   if (sub === "remove") {
     const targeted = skillIds.length > 0 || recipeIds.length > 0;
     const operations = [], preserved = [], retained = [];
@@ -1052,7 +1092,6 @@ export async function agentMain(
       ),
     );
     if (receipt) {
-      const prior = await bytesAt(paths.receipt);
       operations.push({
         path: paths.receipt,
         bytes:
@@ -1065,7 +1104,7 @@ export async function agentMain(
                 ) + "\n",
               )
             : null,
-        expected: sha256(prior),
+        expected: receiptHash,
       });
     }
     if (args.apply === true && operations.length)
@@ -1093,14 +1132,19 @@ export async function agentMain(
     );
 
   if (sub === "status") {
-    const clients = await detectClients(home, only);
+    // A forced project install can exist without a home detection marker.
+    const known = new Set((await detectClients(home)).map((c) => c.id));
+    for (const record of Object.values(receipt?.mcp ?? {})) known.add(record.client);
+    for (const id of Object.keys(receipt?.manualModes ?? {})) known.add(id);
+    const clients = AGENT_CLIENTS.filter((c) => known.has(c.id));
     const report = { origin, clients: [] };
     for (const client of clients) {
-      const mcp = await planMcp(client, { cwd, home, origin, scope });
+      const mcp = await planMcp(client, { cwd, home, origin, scope, receipt });
       report.clients.push({
         id: client.id,
         name: client.name,
-        view: `${origin}${client.view}`,
+        view: mcp.observedView ?? null,
+        expectedView: mcp.expectedView ?? mcp.url,
         mcp: {
           file: mcp.file,
           state:
@@ -1108,7 +1152,7 @@ export async function agentMain(
               ? "configured"
               : mcp.action === "conflict"
                 ? "different"
-                : "absent",
+                : mcp.action === "printed" ? "manual" : "absent",
         },
       });
     }
@@ -1126,6 +1170,8 @@ export async function agentMain(
   const { pack, selection } = selectPack(await readPack(await locatePack(args.pack ?? packDir)), {
     skills: skillIds, recipes: recipeIds, all: args["all-skills"] === true,
   });
+  if (mode && pack[ARTIFACT]?.mcp === false)
+    throw new ConfigError("--mode requires a pack with MCP setup.");
   const clients = await detectClients(home, only);
   const report = {
     origin,
@@ -1144,6 +1190,8 @@ export async function agentMain(
   }
   const ownedFiles = { ...(receipt?.files ?? {}) },
     operations = new Map();
+  // Printed choices are preferences only. They never grant section ownership.
+  const manualModes = { ...(receipt?.manualModes ?? {}) };
   const ownedMcp = { ...(receipt?.mcp ?? {}) },
     desired = new Set(),
     selectedRoots = new Set();
@@ -1156,12 +1204,12 @@ export async function agentMain(
     });
     const mcp = pack[ARTIFACT]?.mcp === false
       ? {action:"not selected",file:null,url:null}
-      : await planMcp(client, { cwd, home, origin, scope });
+      : await planMcp(client, { cwd, home, origin, scope, mode, receipt });
     const entry = {
       id: client.id,
       name: client.name,
       view: mcp.url,
-      reason: client.reason,
+      ...(mcp.url === origin + client.view ? { reason: client.reason } : {}),
       skills: {
         dir: skills.dir,
         installed: [],
@@ -1210,6 +1258,7 @@ export async function agentMain(
       });
       entry.mcp.action = report.dryRun ? "would write" : "planned";
     }
+    if (mcp.action === "printed" && mode) manualModes[client.id] = mode;
     if (mcp.action === "printed")
       report.next.push(
         `${client.name}: add the MCP server yourself:\n${mcp.snippet}`,
@@ -1254,28 +1303,29 @@ export async function agentMain(
   if (
     !report.dryRun &&
     !blocked &&
-    (operations.size || ownershipChanged || !receipt)
+    (operations.size || ownershipChanged || !receipt ||
+     !isDeepStrictEqual(manualModes, receipt.manualModes ?? {}))
   ) {
-    const oldReceipt = await bytesAt(paths.receipt),
-      next = Buffer.from(
-        JSON.stringify(
-          {
-            installedAt: now(),
-            origin,
-            scope,
-            clients: readyClients.map((c) => c.id),
-            lastSetupSelection: selection,
-            files: ownedFiles,
-            mcp: ownedMcp,
-          },
-          null,
-          2,
-        ) + "\n",
-      );
+    const next = Buffer.from(
+      JSON.stringify(
+        {
+          installedAt: now(),
+          origin,
+          scope,
+          clients: readyClients.map((c) => c.id),
+          lastSetupSelection: selection,
+          files: ownedFiles,
+          mcp: ownedMcp,
+          ...(Object.keys(manualModes).length ? { manualModes } : {}),
+        },
+        null,
+        2,
+      ) + "\n",
+    );
     operations.set(paths.receipt, {
       path: paths.receipt,
       bytes: next,
-      expected: oldReceipt === null ? null : sha256(oldReceipt),
+      expected: receiptHash,
     });
     await transaction(paths, [...operations.values()], {
       cwd,
@@ -1302,12 +1352,12 @@ export async function agentMain(
   );
   const connects = pack[ARTIFACT]?.mcp !== false;
   if (!blocked && connects) {
-    // The plain next step: where the sign-in happens, then where to approve it.
+    // Setup is offline. A connected client may already have a grant.
     for (const c of readyClients)
       report.next.push(c.id === "claude-code"
         ? `Claude Code: open it${scope === "project" ? " in this folder" : ""}, run /mcp, select ${SERVER_NAME} and choose Authenticate.`
         : `${c.name}: sign in when it first connects to ${SERVER_NAME}; the client opens the sign-in page.`);
-    report.next.push(`Then approve the agent's request on the Agent page: ${origin}/#/access`);
+    report.next.push(`If the client returns AGENT_APPROVAL_REQUIRED, review its request on the Agent page at ${origin}/#/access.`);
   }
   const offerCli = connects && !json && !report.dryRun && !blocked && typeof connectCli === "function";
   if (connects) report.next.push(
@@ -1338,7 +1388,7 @@ function renderStatus(report) {
   const lines = [`origin ${report.origin}`];
   for (const c of report.clients)
     lines.push(
-      `${c.name.padEnd(12)} ${c.mcp.state.padEnd(11)} ${c.view}  (${c.mcp.file})`,
+      `${c.name.padEnd(12)} ${c.mcp.state.padEnd(11)} observed ${c.view ?? "-"}  expected ${c.expectedView}  (${c.mcp.file})`,
     );
   lines.push(
     report.receipt

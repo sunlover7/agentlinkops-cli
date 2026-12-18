@@ -1,28 +1,34 @@
-// DP-0059: the exec grammar — one command string, five verbs, shared by the MCP exec tool,
+// DP-0059: the exec grammar — one command string, discovery and call verbs, shared by the MCP exec tool,
 // the CLI and the measurement scripts so one grammar serves every surface (the PostHog
 // single-exec pattern: the catalog is searched and inspected on demand instead of listed).
 // Pure: no imports, no environment, safe in Workerd, Node and the bundler.
 //
+//   whoami
 //   search [--toolset T] [--limit N] <words>
 //   tools [toolset]
 //   describe [--output-schema] [--examples] <name> [<name> ...]
 //   schema <name> [<field.path>]
-//   call [--json] <name> <json_input>
+//   call [--json] [--workspace ID] <name> <json_input>
 //
 // Parsing is quote-aware so a JSON body or a quoted pattern survives intact, and the body of
 // `call` is taken as the raw remainder after the command name (it may span lines). A request
 // that stacks several commands is detected and reported, never executed partially.
 
-export const EXEC_VERBS = ['search', 'tools', 'describe', 'schema', 'call'];
+export const EXEC_VERBS = ['whoami', 'search', 'tools', 'describe', 'schema', 'call'];
+// Transport limit in UTF-16 code units. A 100-row import with normal URLs fits
+// in one call, while request validation still bounds exceptionally large inputs.
+export const EXEC_COMMAND_MAX_LENGTH = 65_536;
+
 const VERB_ALIASES = { info: 'describe', run: 'call', help: 'help' };
 
 export const EXEC_USAGE = [
   'CLI-style command string. One command per exec call; several exec calls can run in parallel.',
+  '  whoami                                   current workspace and granted scopes',
   '  search [--toolset T] [--limit N] <words>  find commands by task (name, toolset, description, parameters, keywords)',
   '  tools [toolset]                           grouped command names',
   '  describe [--output-schema] [--examples] <name> [<name> ...]  exact input schema, scopes, aliases, examples',
   '  schema <name> [<field.path>]              drill into one field of a schema (dot paths, e.g. scope.target, members.0.role)',
-  '  call [--json] <name> <json_input>         run the command with one JSON object; --json returns full rows instead of the concise projection',
+  '  call [--json] [--workspace ID] <name> <json_input>  run one JSON object; --json requests full rows; --workspace asserts the connected workspace',
   'Find with search, describe a name once, then call it and reuse the schema. Never guess a schema; never describe before every call.',
 ].join('\n');
 
@@ -82,7 +88,7 @@ const BOOLEAN_FLAGS = {
 const VALUE_FLAGS = {
   search: ['--toolset', '--limit'],
   describe: [],
-  call: [],
+  call: ['--workspace'],
   tools: [],
   schema: [],
 };
@@ -117,6 +123,8 @@ export function parseExecCommand(command) {
       if (valueOk) {
         const valueToken = tokens[cursor + 1];
         if (!valueToken) throw new GrammarError('FLAG_NEEDS_VALUE', `${flag} needs a value.`, EXEC_USAGE);
+        if (flag==='--workspace' && (flags.workspace!==undefined || valueToken.value.startsWith('--') || !/^[^\s\u0000-\u001f\u007f]{1,200}$/u.test(valueToken.value)))
+          throw new GrammarError('INVALID_INPUT', 'Supply one workspace ID from whoami after --workspace.', EXEC_USAGE);
         flags[flag.slice(2)] = valueToken.value;
         cursor += 2;
       } else {
@@ -128,6 +136,10 @@ export function parseExecCommand(command) {
   try { takeFlags(); } catch (error) { return { ok: false, error: { code: error.code, message: error.message, next: error.next } }; }
   const operands = tokens.slice(cursor);
 
+  if (verb === 'whoami') {
+    if (operands.length) return usage('whoami takes no arguments.');
+    return { ok: true, verb };
+  }
   if (verb === 'search') {
     const query = command.slice(tokens[cursor]?.start ?? command.length).trim();
     if (!query) return usage('search needs words to find commands by.', 'Example: search destination health');
@@ -154,7 +166,7 @@ export function parseExecCommand(command) {
   if (!operands.length) return usage('call needs a command name.', 'search finds the right name first.');
   const name = operands[0].value;
   const jsonText = command.slice(operands[0].end).trim();
-  return { ok: true, verb, name, jsonText: jsonText || '{}', detailed: flags.json === true };
+  return { ok: true, verb, name, jsonText: jsonText || '{}', detailed: flags.json === true, ...(flags.workspace===undefined?{}:{expectedWorkspaceId:flags.workspace}) };
 }
 
 // --- batch detection ----------------------------------------------------------------------------

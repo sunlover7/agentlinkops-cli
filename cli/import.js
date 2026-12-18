@@ -1,12 +1,14 @@
+import {publicIndexSource,storedIndexSource,publicIndexProvenance} from '../shared/index-provenance.js';
 // `agentlinkops import`: a supplier export becomes candidate rows in the shared shape.
 //
 // The whole lane exists so that "we do not make you depend on our data" is true today rather
 // than after the corpus is built. The customer keeps their supplier; we verify and watch.
+import { z } from 'zod';
 import { readFile } from 'node:fs/promises';
 import { readTable, CsvError } from './adapters/csv.js';
 import { resolveMapping, toImportRow, SUPPLIER_NAMES } from './adapters/suppliers.js';
 import { prepareImport } from '../src/discovery/import.js';
-import { DISCOVERY_LIMITS } from '../src/discovery/contract.js';
+import { DISCOVERY_LIMITS, discoveryTimestamp } from '../src/discovery/contract.js';
 
 /** Rejection reasons by frequency, with an example line for each. */
 export function summarizeReasons(rejected) {
@@ -46,7 +48,15 @@ export async function readImport(path, {
   runId = 'dr_preview', workspaceId = 'ws_preview', projectId = 'pr_preview', now = new Date().toISOString(),
   supplierGeneratedAt = null,
 } = {}) {
+  supplier = publicIndexSource(supplier);
   if (!SUPPLIER_NAMES.includes(supplier)) return { error: `unknown supplier "${supplier}". Known: ${SUPPLIER_NAMES.join(', ')}` };
+  if (supplierGeneratedAt !== null) {
+    const input = z.iso.datetime({ offset: true }).safeParse(supplierGeneratedAt);
+    const utc = input.success ? new Date(input.data).toISOString() : null;
+    if (!discoveryTimestamp.safeParse(utc).success)
+      return { error: '--generated-at needs an ISO timestamp with a time zone and four-digit UTC year, for example 2026-12-03T12:00:00Z.' };
+    supplierGeneratedAt = utc;
+  }
   const text = await readFile(path, 'utf8');
   let table;
   try { table = readTable(text); }
@@ -87,7 +97,7 @@ export async function readImport(path, {
   for (let index = 0; index < rows.length; index += DISCOVERY_LIMITS.rows) chunks.push(index);
   for (const offset of chunks) {
     const part = await prepareImport({
-      runId: previewRunId, workspaceId, projectId, supplier,
+      runId: previewRunId, workspaceId, projectId, supplier: storedIndexSource(supplier),
       rows: rows.slice(offset, offset + DISCOVERY_LIMITS.rows), target: targetUrl, scope,
       taskId: 'import_preview', retrievedAt: now, generatedAt: supplierGeneratedAt,
       seen, rowOffset: offset,
@@ -105,7 +115,7 @@ export async function readImport(path, {
 
   return {
     supplier, mapping: resolved.mapping, unclaimed: resolved.unclaimed, header: table.header,
-    rows, accepted: prepared.accepted,
+    rows, accepted: publicIndexProvenance(prepared.accepted),
     rejected, duplicates: prepared.duplicates.map(entry => ({ row: readable[entry.row - 1]?.line ?? entry.row, first_seen_on_row: readable[entry.first_seen_on_row - 1]?.line ?? entry.first_seen_on_row })),
     counts: { read: table.records.length, accepted: prepared.accepted.length, rejected: rejected.length, duplicates: prepared.duplicates.length },
     chunks: chunks.length,

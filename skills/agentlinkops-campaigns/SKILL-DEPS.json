@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "skill": "agentlinkops-campaigns",
   "pack": "product",
-  "contractSha256": "7bdf0456165bc5569d6f9c9c4735aa00323620c94f7c48f2b51729590657021d",
+  "contractSha256": "db9b67d12d5cacb9b9889d0d30b08bd0289e986f1a7499892bdb3adc27a3b1ea",
   "sourceManifest": [
     {
       "path": "references/cli.md",
@@ -13,8 +13,12 @@
       "sha256": "f8a2ad2c779e15547c6cf6a199b1d4af18ad2ef2c0aa8f27094c00f366c55aaa"
     },
     {
+      "path": "references/local-crm-draft-handoff.md",
+      "sha256": "4fb6f0bc9caf5e4ba79250ea41d4588f9d504b04c63d7e388d8e471b850924b7"
+    },
+    {
       "path": "references/reports.md",
-      "sha256": "6af4424c2a081195cb57c995cba1cd7695bafbef0a5226c8bcd64ed1aca4c15d"
+      "sha256": "44d8808e70283ca7f772f27b713b96b27b7240cd60bb96a79f3997c87b18ef32"
     },
     {
       "path": "scripts/agentlinkops.py",
@@ -41,12 +45,20 @@
       "sha256": "e25732a3abd95d54320984068d9a4242ee2d0b89f6c70330a24f63bd0a3671a2"
     },
     {
+      "path": "scripts/outreach-crm-draft.py",
+      "sha256": "f673603b4be3f20df44a9531191241ae2c2e44881b9d82f8fa42fba7c327da7a"
+    },
+    {
+      "path": "scripts/portable-handoff.py",
+      "sha256": "c4aa4036b41f840bf4eebfbff1e8a6b441f2706d09e027d7eb4f746f4f7eee0d"
+    },
+    {
       "path": "scripts/report.py",
       "sha256": "c7088c3314d0453d62e8a70f0c80f535b219b2ea127ca7d1c0731b216a9cb602"
     },
     {
       "path": "skills/agentlinkops-campaigns/SKILL.md",
-      "sha256": "f6d94ae598add27a6a8ac2ef4284935dea152de5854d6ec5fd5d8e119ffd98e9"
+      "sha256": "50648a278c54c61fc8a73a930e740040e6066001f134af0e948425536203ca49"
     },
     {
       "path": "skills/agentlinkops-campaigns/agents/openai.yaml",
@@ -54,11 +66,15 @@
     },
     {
       "path": "skills/agentlinkops-campaigns/references/first-campaign.md",
-      "sha256": "61f37552d72370591bbd8c5483149082131f16816469b116bfc74b1276705454"
+      "sha256": "cb67c5b17d651c89ae08e1bc8965a396900d1aef1e438b543b6a574fb88b7bc0"
     },
     {
       "path": "skills/agentlinkops-campaigns/references/mailbox-campaign.md",
       "sha256": "d04ce9adffcc34c709130998f01a554209d65a93ce7f57ca00909f703c59b2ef"
+    },
+    {
+      "path": "skills/agentlinkops-campaigns/scripts/hunter-readback.py",
+      "sha256": "7639926234815d1d8e3954dadbac4d73c636190c554e846c39dffe8c674ccc1e"
     },
     {
       "path": "templates/campaigns.v1.json",
@@ -68,7 +84,7 @@
   "members": [
     {
       "path": "SKILL.md",
-      "sha256": "624b9a02d5bd3e7fdb7cb0fd4b29a52bb3b23d573dd51f00175e840891f93955"
+      "sha256": "08852262a868d51ef37505120cb1c8926440a23fad2f743a22015449a39112c1"
     },
     {
       "path": "agents/openai.yaml",
@@ -76,7 +92,7 @@
     },
     {
       "path": "references/first-campaign.md",
-      "sha256": "61f37552d72370591bbd8c5483149082131f16816469b116bfc74b1276705454"
+      "sha256": "c455d241d374bcefc49cb0515ab1b717860006ed23168194e0c07c20e665ca1c"
     },
     {
       "path": "references/mailbox-campaign.md",
@@ -91,8 +107,12 @@
       "sha256": "47b4b335f7695209ad0758fc19f3b23b38792032a6850277e563a9b7d80eabf1"
     },
     {
+      "path": "references/portable/references/local-crm-draft-handoff.md",
+      "sha256": "b8e027add77f9bbd3c71990a8b3d8ec45e99ceae2b7f0d8eb33697cfcd0eae82"
+    },
+    {
       "path": "references/portable/references/reports.md",
-      "sha256": "4e9a626857d6cf67ca1e7d1a17373db4ded4052f389dc81e71829133f53b2945"
+      "sha256": "a9314025c2289d3004c590e4da34a9f024587fd79dd5817e9fd27709208e52aa"
     },
     {
       "path": "references/portable/scripts/agentlinkops.py",
@@ -119,18 +139,50 @@
       "sha256": "e25732a3abd95d54320984068d9a4242ee2d0b89f6c70330a24f63bd0a3671a2"
     },
     {
+      "path": "references/portable/scripts/outreach-crm-draft.py",
+      "sha256": "f673603b4be3f20df44a9531191241ae2c2e44881b9d82f8fa42fba7c327da7a"
+    },
+    {
+      "path": "references/portable/scripts/portable-handoff.py",
+      "sha256": "c4aa4036b41f840bf4eebfbff1e8a6b441f2706d09e027d7eb4f746f4f7eee0d"
+    },
+    {
       "path": "references/portable/scripts/report.py",
       "sha256": "c7088c3314d0453d62e8a70f0c80f535b219b2ea127ca7d1c0731b216a9cb602"
     },
     {
       "path": "references/portable/templates/campaigns.v1.json",
       "sha256": "768e1610d64b82a4e5872c301eb2a537705821b2f01e9f2265c8056f7da4a496"
+    },
+    {
+      "path": "scripts/hunter-readback.py",
+      "sha256": "7639926234815d1d8e3954dadbac4d73c636190c554e846c39dffe8c674ccc1e"
     }
   ],
   "edges": [
     {
       "from": "references/first-campaign.md",
       "target": "references/mailbox-campaign.md",
+      "kind": "required-bundled"
+    },
+    {
+      "from": "references/first-campaign.md",
+      "target": "references/mailbox-campaign.md",
+      "kind": "required-bundled"
+    },
+    {
+      "from": "references/first-campaign.md",
+      "target": "references/portable/references/local-crm-draft-handoff.md",
+      "kind": "required-bundled"
+    },
+    {
+      "from": "references/first-campaign.md",
+      "target": "scripts/hunter-readback.py",
+      "kind": "required-bundled"
+    },
+    {
+      "from": "references/first-campaign.md",
+      "target": "scripts/hunter-readback.py",
       "kind": "required-bundled"
     },
     {
@@ -209,6 +261,16 @@
       "kind": "required-bundled"
     },
     {
+      "from": "references/portable/references/local-crm-draft-handoff.md",
+      "target": "references/portable/scripts/outreach-crm-draft.py",
+      "kind": "required-bundled"
+    },
+    {
+      "from": "references/portable/references/local-crm-draft-handoff.md",
+      "target": "references/portable/scripts/outreach-crm-draft.py",
+      "kind": "required-bundled"
+    },
+    {
       "from": "references/portable/references/reports.md",
       "target": "references/portable/scripts/agentlinkops.py",
       "kind": "required-bundled"
@@ -239,6 +301,16 @@
       "kind": "required-bundled"
     },
     {
+      "from": "references/portable/scripts/outreach-crm-draft.py",
+      "target": "references/portable/scripts/portable-handoff.py",
+      "kind": "required-bundled"
+    },
+    {
+      "from": "references/portable/scripts/outreach-crm-draft.py",
+      "target": "references/portable/scripts/portable-handoff.py",
+      "kind": "required-bundled"
+    },
+    {
       "from": "SKILL.md",
       "target": "../../references/recipes/qualified-campaign-handoff.md",
       "kind": "optional-selected",
@@ -249,6 +321,11 @@
       "target": "../agentlinkops-discovery/SKILL.md",
       "kind": "optional-selected",
       "selection": "agentlinkops agent setup --skill agentlinkops-discovery"
+    },
+    {
+      "from": "SKILL.md",
+      "target": "references/first-campaign.md",
+      "kind": "required-bundled"
     },
     {
       "from": "SKILL.md",
@@ -301,6 +378,7 @@
         "fcntl",
         "hashlib",
         "html",
+        "http",
         "importlib",
         "io",
         "ipaddress",

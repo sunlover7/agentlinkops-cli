@@ -162,3 +162,67 @@ test('CLI creates private offline field-map plans without network, while input e
   assert.equal(await campaignMain(args,{cwd:dir,out:()=>{},fetchImpl:async()=>{called++;throw new Error('network forbidden');}}),0);assert.equal(called,0);assert.equal((await lstat(output)).mode&0o777,0o600);assert.equal((JSON.parse(await readFile(output,'utf8'))).results[0].localReference,'global:opaque1');assert.equal(await readFile(sourceFile,'utf8'),sourceText);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+async function outcomeFiles(t){
+ const cwd=await mkdtemp(join(tmpdir(),'outcomes-cli-'));
+ t.after(()=>rm(cwd,{recursive:true,force:true}));
+ const write=(name,value)=>writeFile(join(cwd,name),JSON.stringify(value));
+ const binding={projectId:'one',namespace:'manual',accountRef:'account',recordRef:'record',watchId:'watch'};
+ await write('source',[{recordRef:'record',eventId:'event',outcome:'declined',occurredAt:'2026-10-10T11:00:00Z'}]);
+ await write('links',[binding]);
+ await write('map',{});
+ const plan={_:['campaign','outcomes-plan'],source:'source',bindings:'links',mapping:'map',provider:'manual',
+   'project-id':'one','account-ref':'account',out:'plan'};
+ const apply={_:['campaign','outcomes-apply'],source:'source',plan:'plan',out:'receipt'};
+ const run=(args,call=async()=>assert.fail('unexpected network'))=>campaignMain(args,{cwd,call,out:()=>{}});
+ return {cwd,write,binding,plan,apply,run};
+}
+
+test('an outcomes column map cannot replace the selected client, sender or bindings',async t=>{
+ const {write,binding,plan,run}=await outcomeFiles(t);
+ for(const override of [{projectId:'two',bindings:[{...binding,projectId:'two'}]},{accountRef:'two'},
+   {provider:'agent'},{bindings:[]},{sourceSha256:'other'}]){
+  await write('map',override);
+  await assert.rejects(run(plan),/INVALID_OUTCOME_MAPPING/);
+ }
+});
+
+test('outcomes apply reserves a private receipt before submitting the first row',async t=>{
+ const {cwd,write,plan,apply,run}=await outcomeFiles(t);
+ assert.equal(await run(plan),0);
+ await write('receipt',{original:true});
+ let calls=0;
+ await assert.rejects(run(apply,async()=>{calls++;throw new Error('lost');}),{code:'EEXIST'});
+ assert.equal(calls,0);
+ assert.deepEqual(JSON.parse(await readFile(join(cwd,'receipt'),'utf8')),{original:true});
+ const path=join(cwd,'new');
+ let before;
+ assert.equal(await run({...apply,out:'new'},async()=>{
+  calls++;
+  before=JSON.parse(await readFile(path,'utf8'));
+  throw new Error('lost');
+ }),2);
+ assert.equal(calls,1);
+ assert.equal(before.effectState,'requires_readback');
+ assert.equal((await lstat(path)).mode&0o777,0o600);
+ const after=JSON.parse(await readFile(path,'utf8'));
+ assert.equal(after.planSha256,before.planSha256);
+ assert.equal(after.effects.rowsRequiringReadback,1);
+});
+
+test('a replaced receipt cannot produce success or receive private results',async t=>{
+ const {rename}=await import('node:fs/promises');
+ const {cwd,write,plan,apply,run}=await outcomeFiles(t);
+ await run(plan);
+ const path=join(cwd,'receipt'),moved=join(cwd,'original');
+ let calls=0;
+ await assert.rejects(run(apply,async()=>{
+  calls++;
+  await rename(path,moved);
+  await write('receipt',{unrelated:true});
+  throw new Error('unknown');
+ }),/OUTCOME_RECEIPT_READBACK_REQUIRED/);
+ assert.equal(calls,1);
+ assert.deepEqual(JSON.parse(await readFile(path,'utf8')),{unrelated:true});
+ assert.equal(JSON.parse(await readFile(moved,'utf8')).effectState,'requires_readback');
+});

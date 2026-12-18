@@ -3,6 +3,44 @@
 All notable changes to the `agentlinkops` package are recorded here. The version follows the
 plugin manifests in `.claude-plugin/` and `.codex-plugin/`.
 
+## 0.6.27
+
+- [Create an account](https://app.agentlinkops.com/sign-up) and verify your email to create a workspace. You can import a list or monitor one link you already know. Review the schedule and allowance before confirming.
+
+## 0.6.26
+
+- After preparing a first pitch, your agent can keep it in your existing workflow, set it up in Outreach CRM, or leave it as a draft for later.
+
+## 0.6.25
+
+- Set a report’s preparation date with `--prepared-on YYYY-MM-DD`. Reports use the current ledger. Save the exported HTML or JSON to preserve a client’s delivered copy.
+- Command search recognizes requests for the saved check that confirmed a loss.
+
+## 0.6.24
+
+- CLI diagnostics omit citation-engine setup while collection is unavailable.
+- CSV import accepts supplier timestamps with a time zone and optional fractional seconds, stored in UTC to millisecond precision. An invalid timestamp produces one option error before any rows are processed.
+
+## 0.6.23
+
+- Backlink lookup results identify their source as `backlink_index`. When the index supplies a Domain strength
+  score, `provider_metrics.backlink_index.domain_from_rank` gives its value on the original 0–1,000 scale.
+- To import a backlink index CSV with `url_from` and `url_to` columns, use `--from backlink_index`.
+  Commands that use the previous import preset name still work.
+
+## 0.6.22
+
+- Read the connected workspace, client label, effective scopes and website access with `get_connection`.
+- Find saved campaign records across four record types with `lookup_campaign_records` and recover verification jobs by their original keys with `get_prospect_verifications`.
+- Inspect the workspace allowance that controls new checks. Use `get_link_summary` with a UTC window to read watch coverage by website.
+- Use `agentlinkops sync --json` to keep import receipts, including which registry-supplied fields were retained.
+
+## 0.6.21
+
+- Remove scheduled competitor refresh, AI citation collection and scheduled domain rank from the launch catalog. On-demand competitor research and scoped reads of retained evidence remain available.
+- The standalone Campaigns skill includes local draft review and handoff to your outreach tool.
+- `exec call --json` preserves the selected JSON or CSV format for saved profile and growth records.
+
 ## 0.6.19 (unreleased)
 
 - The offline command catalog now matches the production customer catalog (165 commands in 15 toolsets). It adds the contact, prospect and outreach-outcome commands, which production lists, and leaves out the command families that are off there: domain overviews, owned-corpus competitor lookups, paginated competitor analyses, scheduled competitor refresh and weekly review checkpoints. Those commands stay registered on the server. While their service is off, a call starts no new work and returns a configuration error, and saved overviews, analyses and refresh schedules stay readable by ID. `agentlinkops tools --refresh` lists what the connected server offers.
@@ -191,8 +229,8 @@ First public release under the Apache License 2.0.
   `LINKTRAIL_*` environment variables and the `.linktrail/` ledger directory stop working on
   2026-10-15; `agentlinkops migrate` renames the directory.
 - Shared verifier (`src/verifier/`): the module the hosted service runs, unchanged.
-- Import adapters for Ahrefs, Semrush, Majestic, Moz, DataForSEO, Linkody, Google Search Console
-  and generic CSV, with an explicit `--map` for any other layout.
+- Import adapters for Ahrefs, Semrush, Majestic, Moz, Linkody, Google Search Console and backlink
+  index exports, with an explicit `--map` for generic CSV layouts.
 - Agent plugin manifests and skills (`agentlinkops-crm`, `agentlinkops-campaigns`,
   `agentlinkops-assets` and the content-pipeline skills), campaign templates and the Python
   CRM helper.

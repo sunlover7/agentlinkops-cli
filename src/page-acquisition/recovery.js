@@ -94,13 +94,15 @@ export async function runRecovery({executeDirect,directFailure,directMethod='wor
       const route=routes[method],cap=admission(route?.capability,typeof route?.execute==='function'?'not_configured':'disabled');
       let status=cap;
       if(cap.available&&typeof route?.execute!=='function')status={available:false,reason:'not_configured'};
-      if(status.available&&typeof route?.admit==='function'&&selected.some(value=>recoveryEligibility(value,method).allowed)){
+      const eligible = value => cap.available && route?.accepts && !route.accepts(value,selected)
+        ? {allowed:false, reason:'unsupported'} : recoveryEligibility(value,method);
+      if(status.available&&typeof route?.admit==='function'&&selected.some(value=>eligible(value).allowed)){
         if(owner.remaining()<=250)status={available:false,reason:'deadline'};
         else status=admission(await withAbort(Promise.resolve().then(()=>route.admit(settings())),owner.signal),'not_enrolled');
       }
       const indices=[];
       for(const [i,result] of selected.entries()){
-        const eligibility=recoveryEligibility(result,method);
+        const eligibility=eligible(result);
         const reason=!eligibility.allowed?eligibility.reason:!status.available?status.reason:owner.remaining()<=250?'deadline':null;
         traces[i].routes.push({method,available:status.available,admitted:reason===null,reason});
         if(reason===null)indices.push(i);

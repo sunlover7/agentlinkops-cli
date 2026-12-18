@@ -62,6 +62,11 @@ the same rules as `get_link_summary` and the Changes page, so its numbers
 match the console. Pass `month` (`YYYY-MM`) or `days`, not both, and
 `branding` (`agentlinkops`, `agency` with a `name`, or `none`).
 
+- Set `includeDeliveryEvidence: true` to reconcile saved exact-page imports and
+  follow a confirmed loss across report periods. Quote the supplied, enrolled
+  and checked counts together when available. Keep a reported publication,
+  a verified replacement and the original link's return separate.
+
 - Give each count with the period's exact `from` and `to`. Live is the state
   when the report was read, even for a past month.
 - Won counts saved prospects that a check found live in the period. An

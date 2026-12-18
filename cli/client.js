@@ -1,23 +1,17 @@
 import {restResponseContract} from '../shared/response-contract.js';
-import {CloudError} from './cloud-error.js';
+import {AGENT_PACK_VERSION} from '../shared/agent-pack.js';
+import {CloudError, retryAfterMs} from './cloud-error.js';
 import {createMcpClient} from './mcp-client.js';
 import {tlsFailure, tlsCloudError} from './tls-diagnostics.js';
 export {CloudError} from './cloud-error.js';
 // A small HTTP client for the cloud. Scoped keys only; no human session ever reaches here.
 // DP-0036-T13: the CLI names itself so the usage counters can tell it from other REST callers.
-// The version follows the plugin manifests; bump it with them.
-export const CLI_VERSION = '0.6.20';
+export const CLI_VERSION = AGENT_PACK_VERSION;
 export const CLI_USER_AGENT = `agentlinkops-cli/${CLI_VERSION}`;
 const MAX_ATTEMPTS = 3;
 const MAX_RETRY_WAIT_MS = 5_000;
 const retryableStatus = new Set([429, 503]);
 const sleepDefault = ms => new Promise(resolve => setTimeout(resolve, ms));
-const retryAfterMs = (value, now) => {
-  if (value == null || value === '') return null;
-  if (/^\d+$/u.test(value.trim())) return Number(value.trim()) * 1000;
-  const at = Date.parse(value);
-  return Number.isFinite(at) ? Math.max(0, at - now) : null;
-};
 const backoffMs = attempt => Math.min(MAX_RETRY_WAIT_MS, 250 * 2 ** (attempt - 1));
 const isTimeout = error => ['TimeoutError', 'AbortError'].includes(error?.name) || error?.code === 'ETIMEDOUT';
 export function createClient({ origin, token, workspaceId, projectId, fetchImpl = globalThis.fetch,
@@ -43,7 +37,7 @@ export function createClient({ origin, token, workspaceId, projectId, fetchImpl 
           headers: {
             Authorization: `Bearer ${token}`,
             'User-Agent': CLI_USER_AGENT,
-            ...(workspaceId ? { 'X-Workspace-ID': workspaceId } : {}),
+            ...(workspaceId ? { 'X-Workspace-ID': workspaceId, 'X-Expected-Workspace-ID': workspaceId } : {}),
             ...(body ? { 'Content-Type': 'application/json' } : {}),
           },
           ...(body ? { body: JSON.stringify(body) } : {}),
@@ -112,8 +106,22 @@ export function createClient({ origin, token, workspaceId, projectId, fetchImpl 
     return parsed.data;
   }
   return {
-    listCommands: () => call('GET', '/v1/commands', { query: { include: 'schemas' } }),
-    describeCommand: name => call('GET', `/v1/commands/${encodeURIComponent(name)}`),
+    listCommands: async ({ compact = false } = {}) => {
+      if (!compact) return call('GET', '/v1/commands', { query: { include: 'schemas' } });
+      const index = await call('GET', '/v1/commands');
+      if (!Array.isArray(index.toolsets) || index.toolsets.some(group => typeof group?.name !== 'string' || !Array.isArray(group.commands)
+        || group.commands.some(row => !row || typeof row.summary !== 'string'))) throw new CloudError('INVALID_RESPONSE', 502);
+      const items = index.toolsets.flatMap(group => group.commands.map(row => ({
+        ...row, toolset: group.name, tier: row.tier ?? 'deferred', description: row.summary,
+      })));
+      if (items.length !== index.count || new Set(items.map(row => row.name)).size !== items.length) throw new CloudError('INVALID_RESPONSE', 502);
+      return { items, version: index.version };
+    },
+    describeCommand: async name => {
+      const item = await call('GET', `/v1/commands/${encodeURIComponent(name)}`);
+      if (item?.name !== name && item?.requestedAs !== name) throw new CloudError('INVALID_RESPONSE', 502);
+      return item;
+    },
     callCommand: (name, args = {}) => call('POST', `/v1/commands/${encodeURIComponent(name)}`, { body: args }),
     getWorkspace: () => call('GET', '/v1/workspace'),
     getProject: projectId => call('GET', `/v1/projects/${encodeURIComponent(projectId)}`),

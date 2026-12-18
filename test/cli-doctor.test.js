@@ -170,12 +170,7 @@ test('a local-only repository with a valid ledger passes with skips, exit 0', as
   const { root } = await setup(t);
   const { code, text } = await run(root);
   assert.equal(code, 0);
-  // The citations engine-credential check skips alongside cloud and token in a
-  // repository with no live engine configured; the browser line reports ok or
-  // skip depending on whether THIS machine has the camoufox stack, so accept
-  // both shapes rather than pinning the local install.
-  // The tls line skips when NODE_EXTRA_CA_CERTS is unset (DP-0063-T05).
-  assert.match(text, /all checks passed \((3|4) ok, (5|6) skipped\)/);
+  assert.match(text, /all checks passed \(3 ok, 4 skipped\)/);
   assert.match(text, /skip\s+tls\s+—\s+NODE_EXTRA_CA_CERTS not set/u);
 });
 
@@ -258,7 +253,7 @@ test('disagreeing token spellings reach the user as the exit-2 message, not an u
 });
 
 
-test('citation diagnostics never infer live readiness from credentials or expose their values', async t => {
+test('launch doctor omits citation setup even when engine credentials exist', async t => {
   const { root } = await setup(t);
   for (const env of [{}, { PERPLEXITY_API_KEY: 'withdrawn-secret' },
     { DATAFORSEO_LOGIN: 'supplier-login-secret' },
@@ -266,11 +261,7 @@ test('citation diagnostics never infer live readiness from credentials or expose
     let requests = 0;
     const { code, text } = await run(root, { env, fetchImpl: async () => { requests++; throw new Error('unexpected network'); } });
     assert.equal(code, 0);
-    assert.match(text, /skip\s+citations\s+—\s+.*live engines were not checked/);
-    assert.match(text, /selected engine credentials or browser session/);
-    assert.match(text, /Mock runs work offline/);
-    assert.equal(text.includes('google-aio credentials are set but unverified'), Boolean(env.DATAFORSEO_LOGIN && env.DATAFORSEO_PASSWORD));
-    assert.doesNotMatch(text, /PERPLEXITY_API_KEY|live citation runs available/);
+    assert.doesNotMatch(text, /citations|engine credentials|Mock runs work offline|PERPLEXITY_API_KEY|camoufox|browser dependencies/i);
     for (const secret of Object.values(env)) assert.equal(text.includes(secret), false);
     assert.equal(requests, 0);
   }

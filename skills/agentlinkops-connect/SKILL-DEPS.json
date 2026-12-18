@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "skill": "agentlinkops-connect",
   "pack": "product",
-  "contractSha256": "7bdf0456165bc5569d6f9c9c4735aa00323620c94f7c48f2b51729590657021d",
+  "contractSha256": "db9b67d12d5cacb9b9889d0d30b08bd0289e986f1a7499892bdb3adc27a3b1ea",
   "sourceManifest": [
     {
       "path": "skills/agentlinkops-connect/SKILL.md",
-      "sha256": "f0e37ac73725c34730251ccef307bd4dbe52d03f0cb1c79baa7ee8d0febdfbc9"
+      "sha256": "3716914264fe0f8297c23603a03cf99f0e40b3bdfcf128668cbb608f2bd190e4"
     },
     {
       "path": "skills/agentlinkops-connect/agents/openai.yaml",
@@ -14,7 +14,7 @@
     },
     {
       "path": "skills/agentlinkops-connect/references/agentlinkops.md",
-      "sha256": "8dd774bd99c4246169579aafb8937295b4c1a453b7f8a81ee804ec5c59896c80"
+      "sha256": "e21d592a4fb939f2897d617a5cdcf2d4f5c34be5f6d44de8ee3aaa1f8bb8e22e"
     },
     {
       "path": "skills/agentlinkops-connect/references/placement-workflows.md",
@@ -24,7 +24,7 @@
   "members": [
     {
       "path": "SKILL.md",
-      "sha256": "f0e37ac73725c34730251ccef307bd4dbe52d03f0cb1c79baa7ee8d0febdfbc9"
+      "sha256": "3716914264fe0f8297c23603a03cf99f0e40b3bdfcf128668cbb608f2bd190e4"
     },
     {
       "path": "agents/openai.yaml",
@@ -32,7 +32,7 @@
     },
     {
       "path": "references/agentlinkops.md",
-      "sha256": "8dd774bd99c4246169579aafb8937295b4c1a453b7f8a81ee804ec5c59896c80"
+      "sha256": "e21d592a4fb939f2897d617a5cdcf2d4f5c34be5f6d44de8ee3aaa1f8bb8e22e"
     },
     {
       "path": "references/placement-workflows.md",
@@ -40,11 +40,6 @@
     }
   ],
   "edges": [
-    {
-      "from": "references/agentlinkops.md",
-      "target": "references/agentlinkops.md",
-      "kind": "required-bundled"
-    },
     {
       "from": "references/placement-workflows.md",
       "target": "references/agentlinkops.md",

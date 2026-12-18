@@ -266,14 +266,14 @@ export function createGoogleAioEngine({ fetchImpl, credentials, costEstimateUsd 
     locationCode = countryLocations[country];
   }
   if (![credentials?.login, credentials?.password].every(value => typeof value === 'string' && value.trim().length))
-    throw error('AIO_CONFIGURATION', 'google-aio requires DataForSEO credentials; select the mock engine for offline runs');
+    throw error('AIO_CONFIGURATION', 'google-aio requires licensed search credentials; select the mock engine for offline runs');
   if (!Number.isFinite(costEstimateUsd) || costEstimateUsd <= 0 || !Number.isSafeInteger(locationCode) || locationCode <= 0 ||
       !/^[a-z]{2,3}(?:-[a-zA-Z]{2,4})?$/.test(languageCode) || !['desktop','mobile'].includes(device) ||
       !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000 || !Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1 || maxResponseBytes > 1048576)
     throw error('AIO_CONFIGURATION', 'google-aio requires a positive cost estimate and valid locale, device and response limits');
   const endpoint = 'https://api.dataforseo.com/v3/serp/google/organic/live/advanced';
   return {
-    identity: { engine: 'google-aio', provider: 'dataforseo-serp', model: 'ai-overview' },
+    identity: { engine: 'google-aio', provider: 'licensed_search', model: 'ai-overview' },
     estimateCostUsd: () => costEstimateUsd,
     async run({ prompt, signal, maxCostUsd = costEstimateUsd }) {
       if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 700)
@@ -301,64 +301,64 @@ export function createGoogleAioEngine({ fetchImpl, credentials, costEstimateUsd 
           body: JSON.stringify([{ keyword: prompt.replaceAll('%','%25').replaceAll('+','%2B'), location_code: locationCode, language_code: languageCode, device, depth: 10, load_async_ai_overview: false }]),
           signal: controller.signal,
         }), interrupted]);
-        if (!response.ok) throw error('AIO_HTTP_ERROR', `dataforseo responded ${response.status}`, { httpStatus: response.status });
+        if (!response.ok) throw error('AIO_HTTP_ERROR', `Licensed search responded ${response.status}`, { httpStatus: response.status });
         if (Number(response.headers.get('content-length')) > maxResponseBytes) {
-          void response.body?.cancel().catch(() => {}); throw error('AIO_RESPONSE_TOO_LARGE', 'dataforseo response exceeded the byte limit');
+          void response.body?.cancel().catch(() => {}); throw error('AIO_RESPONSE_TOO_LARGE', 'Licensed search response exceeded the byte limit');
         }
-        if (!response.body) throw error('AIO_MALFORMED_RESPONSE', 'dataforseo response had no body');
+        if (!response.body) throw error('AIO_MALFORMED_RESPONSE', 'Licensed search response had no body');
         reader = response.body.getReader();
         const decoder = new TextDecoder(), chunks = []; let bytes = 0;
         while (true) {
           const { done, value } = await Promise.race([reader.read(), interrupted]);
           if (done) break;
           bytes += value.byteLength;
-          if (bytes > maxResponseBytes) throw error('AIO_RESPONSE_TOO_LARGE', 'dataforseo response exceeded the byte limit');
+          if (bytes > maxResponseBytes) throw error('AIO_RESPONSE_TOO_LARGE', 'Licensed search response exceeded the byte limit');
           chunks.push(decoder.decode(value, { stream: true }));
         }
         chunks.push(decoder.decode());
         let body;
-        try { body = JSON.parse(chunks.join('')); } catch { throw error('AIO_MALFORMED_RESPONSE', 'dataforseo response was not JSON'); }
-        if (body?.status_code !== 20000) throw error('AIO_SUPPLIER_ERROR', 'dataforseo did not accept the request', { supplierStatus: body?.status_code ?? null });
-        if (!Array.isArray(body.tasks) || body.tasks.length !== 1) throw error('AIO_MALFORMED_RESPONSE', 'dataforseo response must contain exactly one task');
+        try { body = JSON.parse(chunks.join('')); } catch { throw error('AIO_MALFORMED_RESPONSE', 'Licensed search response was not JSON'); }
+        if (body?.status_code !== 20000) throw error('AIO_SUPPLIER_ERROR', 'Licensed search did not accept the request', { supplierStatus: body?.status_code ?? null });
+        if (!Array.isArray(body.tasks) || body.tasks.length !== 1) throw error('AIO_MALFORMED_RESPONSE', 'Licensed search response must contain exactly one task');
         const task = body.tasks[0];
-        if (task?.status_code !== 20000) throw error('AIO_TASK_ERROR', 'dataforseo task did not complete successfully', { supplierStatus: task?.status_code ?? null });
+        if (task?.status_code !== 20000) throw error('AIO_TASK_ERROR', 'Licensed search task did not complete successfully', { supplierStatus: task?.status_code ?? null });
         if (!Array.isArray(task.result) || task.result.length !== 1 || !Array.isArray(task.result[0]?.items))
-          throw error('AIO_MALFORMED_RESPONSE', 'dataforseo task did not contain a complete SERP result');
+          throw error('AIO_MALFORMED_RESPONSE', 'Licensed search task did not contain a complete SERP result');
         const result = task.result[0];
         for (const [key, expected] of [['keyword',prompt],['location_code',locationCode],['language_code',languageCode],['device',device]]) {
-          if (result[key] !== undefined && result[key] !== expected) throw error('AIO_PROVENANCE_MISMATCH', `dataforseo returned a different ${key}`);
+          if (result[key] !== undefined && result[key] !== expected) throw error('AIO_PROVENANCE_MISMATCH', `Licensed search returned a different ${key}`);
         }
         const provenance = { ...requestProvenance, task_id: task.id ?? null, checked_at: result.datetime ?? null, check_url: result.check_url ?? null, provider_query: result.keyword ?? null, provider_device: result.device ?? task.data?.device ?? null };
         const charged = typeof body.cost === 'number' ? body.cost : typeof task.cost === 'number' ? task.cost : costEstimateUsd;
-        if (!Number.isFinite(charged) || charged < 0) throw error('AIO_MALFORMED_RESPONSE', 'dataforseo returned an invalid cost');
-        if (charged > maxCostUsd) throw error('AIO_COST_EXCEEDED', 'dataforseo reported a cost above the admitted estimate; stop further calls', { costEstimateUsd: charged, provenance });
+        if (!Number.isFinite(charged) || charged < 0) throw error('AIO_MALFORMED_RESPONSE', 'Licensed search returned an invalid cost');
+        if (charged > maxCostUsd) throw error('AIO_COST_EXCEEDED', 'Licensed search reported a cost above the admitted estimate; stop further calls', { costEstimateUsd: charged, provenance });
         const blocks = result.items.filter(item => item?.type === 'ai_overview');
         if (!blocks.length) throw error('AIO_NOT_RENDERED', 'google-aio: no AI Overview block rendered for this query', { unknown: true, costEstimateUsd: charged, provenance });
-        if (blocks.length !== 1) throw error('AIO_MALFORMED_RESPONSE', 'dataforseo returned multiple overview blocks');
+        if (blocks.length !== 1) throw error('AIO_MALFORMED_RESPONSE', 'Licensed search returned multiple overview blocks');
         const block = blocks[0];
         if ((block.items != null && !Array.isArray(block.items)) || (block.references != null && !Array.isArray(block.references)))
-          throw error('AIO_MALFORMED_RESPONSE', 'dataforseo overview collections were malformed');
+          throw error('AIO_MALFORMED_RESPONSE', 'Licensed search overview collections were malformed');
         const elements = block.items ?? [];
         if (elements.some(item => !item || typeof item !== 'object' || (item.references != null && !Array.isArray(item.references))))
-          throw error('AIO_MALFORMED_RESPONSE', 'dataforseo overview element references were malformed');
+          throw error('AIO_MALFORMED_RESPONSE', 'Licensed search overview element references were malformed');
         const answer = typeof block.text === 'string' ? block.text : typeof block.markdown === 'string' ? block.markdown : elements.map(item => typeof item?.text === 'string' ? item.text : '').filter(Boolean).join('\n');
         if (answer.trim().length < 40) throw error('AIO_INCOMPLETE_OVERVIEW', 'google-aio: AI Overview text too short to interpret', { unknown: true });
         const sources = [...(block.references ?? []), ...elements.flatMap(item => [...(Array.isArray(item?.references) ? item.references : []), ...(typeof item?.url === 'string' ? [item] : [])])];
         const citations = [], seen = new Set();
         for (const source of sources) {
           let url;
-          try { url = new URL(source?.url); } catch { throw error('AIO_MALFORMED_RESPONSE', 'dataforseo overview reference had no valid URL'); }
-          if (!['https:','http:'].includes(url.protocol) || url.username || url.password) throw error('AIO_MALFORMED_RESPONSE', 'dataforseo overview reference used an unsupported URL');
+          try { url = new URL(source?.url); } catch { throw error('AIO_MALFORMED_RESPONSE', 'Licensed search overview reference had no valid URL'); }
+          if (!['https:','http:'].includes(url.protocol) || url.username || url.password) throw error('AIO_MALFORMED_RESPONSE', 'Licensed search overview reference used an unsupported URL');
           if (!seen.has(url.href)) { seen.add(url.href); citations.push({url:url.href,...(typeof source.title==='string'?{title:source.title.slice(0,500)}:{})}); }
         }
-        if (citations.length > 200) throw error('AIO_MALFORMED_RESPONSE', 'dataforseo overview exceeded the citation limit');
+        if (citations.length > 200) throw error('AIO_MALFORMED_RESPONSE', 'Licensed search overview exceeded the citation limit');
         const parsed = parseAioResponse({ ...body, cost: charged, tasks: [{ result: [{ items: [{ type: 'ai_overview', text: answer, items: citations }] }] }] }, prompt);
         return { ...parsed, citations, provenance };
       } catch (cause) {
         if (cause instanceof EngineError) { cause.unknown = true; cause.costEstimateUsd ??= costEstimateUsd; cause.provenance ??= requestProvenance; throw cause; }
         // A supplier call may already be billed even when its response fails.
         // Never silently retry a paid request or include supplier messages/secrets.
-        throw error('AIO_TRANSPORT_ERROR', 'dataforseo request failed', { unknown: true, costEstimateUsd, provenance: requestProvenance });
+        throw error('AIO_TRANSPORT_ERROR', 'Licensed search request failed', { unknown: true, costEstimateUsd, provenance: requestProvenance });
       } finally {
         clearTimeout(timer); signal?.removeEventListener('abort', onAbort); controller.abort();
         if (reader) { try { void reader.cancel().catch(() => {}); } catch { /* cancellation is best effort */ } }
@@ -384,7 +384,7 @@ function parseAioResponse(body, prompt) {
     .map((src) => ({ url: src.url, title: src.title ?? null }));
   return {
     engine: 'google-aio',
-    provider: 'dataforseo-serp',
+    provider: 'licensed_search',
     model: 'ai-overview',
     providerModelVersion: 'google-aio-serp-v1',
     answer,

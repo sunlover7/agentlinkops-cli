@@ -1,3 +1,4 @@
+import {indexSource,sourceOptions} from './index-provenance-schemas.js';
 import {z} from 'zod';
 import {discoveryCounts,discoveryOrigin,population} from './report-population.js';
 
@@ -21,6 +22,6 @@ const nullableInstant=historyInstant.nullable();
 const bandCount=z.object({band:z.string().nullable(),count}).strict();
 export const authorityPoint=z.object({snapshot_id:id,captured_at:historyInstant,scope:z.enum(['page','domain']),denominator:count,known_count:count,unknown_count:count,bands:z.array(bandCount),mean:z.number().nullable(),oldest_retrieved_at:nullableInstant,newest_retrieved_at:nullableInstant}).strict();
 // Dated native-rank series read from explicitly saved, frozen profile snapshots in the interval.
-export const authoritySeries=z.object({state:z.literal('saved_snapshots'),basis:z.literal('explicit_saved_profile_snapshots'),provider:z.literal('dataforseo'),metric:z.literal('rank'),scale:z.literal('0-1000'),band_version:z.literal('dataforseo-rank-100-v1'),band_boundaries:z.array(z.string()),snapshot_count:count,values:z.array(authorityPoint)}).strict();
+export const authoritySeries=z.object({state:z.literal('saved_snapshots'),basis:z.literal('explicit_saved_profile_snapshots'),provider:indexSource,metric:z.literal('rank'),scale:z.literal('0-1000'),band_version:sourceOptions(['dataforseo-rank-100-v1'], ['backlink-index-rank-100-v1']),band_boundaries:z.array(z.string()),snapshot_count:count,values:z.array(authorityPoint)}).strict();
 export const profileHistoryOutput=z.object({schema_version:z.literal(1),identity:historyIdentity,coverage:historyCoverage,totals:historyCounts,granularity:historyGranularity,new_by_origin:originCounts,new_by_discovery:discoveryCounts,daily:z.array(historyCounts.extend({day:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)}).strict()),weekly:z.array(historyCounts.extend({week_start:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),from:historyInstant,to:historyInstant}).strict()),category_history:unavailable,authority_history:z.union([unavailable,authoritySeries]),notes:z.array(z.string())}).strict();
 export const profileHistoryRecordsOutput=z.object({schema_version:z.literal(1),identity:historyIdentity,coverage:historyCoverage,total_records:count,items:z.array(historyRecord).max(200),next_cursor:token.nullable(),has_more:z.boolean(),format:z.enum(['json','csv']),csv:z.string().nullable()}).strict();

@@ -9,6 +9,7 @@ import {observationFromSnapshot,eventSnapshot} from '../shared/observation-event
 import { toWatchInput, ledgerIdOf } from './ledger.js';
 import { observationRow } from './mirror.js';
 import { CloudError } from './client.js';
+import {placementImportFields,placementImportRow} from '../shared/supplied-placement.js';
 
 const PUSH_BATCH = 100;
 
@@ -26,6 +27,7 @@ function completeImportRows(result, expected) {
     if (watch === error) refuse();
     if (watch && (!record(row.watch) || !text(row.watch.id) || typeof row.watch.created !== 'boolean')) refuse();
     if (error && (!record(row.error) || !text(row.error.code) || !text(row.error.message))) refuse();
+    if(row.placement!==undefined&&!placementImportRow.safeParse(row.placement).success)refuse();
   }
   return result.rows;
 }
@@ -52,19 +54,39 @@ export async function pushExpectations(client, entries, state, { projectId, onPr
   const plan = syncPlan(entries, state, { includeWanted, ledgerIds });
   const actions = new Map(plan.map(row => [row.id, row.action]));
   const watched = entries.filter(entry => actions.get(entry.id) === 'monitor');
-  const created = [], failed = [], mapping = { ...(state.watches ?? {}) };
-  for (let index = 0; index < watched.length; index += PUSH_BATCH) {
-    const batch = watched.slice(index, index + PUSH_BATCH);
-    const result = await client.importWatches(projectId, batch.map(toWatchInput));
+  const created = [], failed = [], receipts = [], mapping = { ...(state.watches ?? {}) };
+  const encoder = new TextEncoder();
+  for (let index = 0; index < watched.length;) {
+    const batch=[], input=[];
+    let size=encoder.encode(JSON.stringify({projectId,watches:[]})).length;
+    while(index<watched.length && batch.length<PUSH_BATCH){
+      const row=toWatchInput(watched[index]);
+      const bytes=encoder.encode(JSON.stringify(row)).length+1;
+      if(batch.length && size+bytes>250000)break;
+      batch.push(watched[index++]);input.push(row);size+=bytes;
+    }
+    const result = await client.importWatches(projectId, input);
     // Validate the complete acknowledgement before adopting any of this batch.
     // Earlier POSTs may have committed; a malformed response never authorizes a replay.
+    const rows=[];
     for (const row of completeImportRows(result, batch.length)) {
       const entry = batch[row.index];
-      if (row.error) { failed.push({ id: entry.id, code: row.error.code, message: row.error.message }); continue; }
+      if (row.error) {
+        rows.push({ledgerId:entry.id,status:'rejected',error:row.error});
+        failed.push({id:entry.id,code:row.error.code,message:row.error.message,...(row.error.details?{details:row.error.details}:{})});
+        continue;
+      }
       mapping[entry.id] = row.watch.id;
-      if (row.watch.created) created.push(entry.id);
+      const createdNow=row.watch.created&&!result.replayed&&state.watches?.[entry.id]!==row.watch.id;
+      if (createdNow) created.push(entry.id);
+      const placement=row.placement??(entry.suppliedPlacement?{
+        retained:[],skipped:placementImportFields.filter(key=>Object.hasOwn(entry.suppliedPlacement,key)),
+        unsupported:[],reason:'server_did_not_report_placement',
+      }:undefined);
+      rows.push({ledgerId:entry.id,watchId:row.watch.id,status:createdNow?'created':'matched',...(placement?{placement}:{})});
     }
-    onProgress?.(Math.min(index + PUSH_BATCH, watched.length), watched.length);
+    receipts.push({receiptId:result.receipt_id??null,replayed:result.replayed===true,rows});
+    onProgress?.(index, watched.length);
   }
   // A retired entry is PAUSED, never deleted. Its observations are the customer's history and
   // deleting the watch would take them with it.
@@ -75,7 +97,8 @@ export async function pushExpectations(client, entries, state, { projectId, onPr
     try { await client.updateWatch(watchId, { status: 'paused', intent: 'retired' }); retired.push(entry.id); }
     catch (error) { failed.push({ id: entry.id, code: error.code, message: error.message }); }
   }
-  return { pushed: watched.length, created: created.length, retired: retired.length, failed, watches: mapping, local: plan.filter(row => row.action === 'stay_local').length };
+  return { pushed: watched.length, created: created.length, retired: retired.length, failed, watches: mapping,
+    local: plan.filter(row => row.action === 'stay_local').length, receipts };
 }
 
 /**

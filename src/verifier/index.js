@@ -1,4 +1,4 @@
-import { validatePublicUrl, matchesTarget, hasRedirectWrapperToTarget } from './url.js';
+import { validatePublicUrl, exactTargetKey, matchesTarget, hasRedirectWrapperToTarget } from './url.js';
 import { parseDocument, pageDirectives } from './parser.js';
 import { publicFetcher, VerificationError } from './fetch.js';
 import {withAbort} from '../page-acquisition/bytes.js';
@@ -113,7 +113,7 @@ export async function verifyLink(input, options = {}) {
   const data = new TextEncoder().encode(doc.html);
   if (data.length > Math.min(options.maxBytes ?? 2 * 1024 * 1024, 2 * 1024 * 1024)) return fail('render_body_too_large');
   const rendered = await verifyHttpLink(input, {
-    ...options, [sharedDocument]: shared ? (shared.renderedDocument ??= {}) : undefined,
+    ...options, [sharedDocument]: shared ? (shared.renderedDocument ??= { denseMatch: shared.denseMatch }) : undefined,
     [suppliedDocument]: {
       metadata: { finalUrl: doc.finalUrl, httpStatus: doc.httpStatus, redirects },
       document: {
@@ -161,13 +161,23 @@ export async function verifyLink(input, options = {}) {
   return rendered;
 }
 
+function denseExactMatcher(inputs) {
+  const keys = new Set();
+  for (const input of inputs) {
+    if ((input.targetScope ?? 'exact') !== 'exact') continue;
+    const target = validatePublicUrl(input.targetUrl);
+    if (target.valid) keys.add(exactTargetKey(target.url));
+  }
+  return keys.size ? href => keys.has(exactTargetKey(href)) : null;
+}
+
 // The cache lives only for this bounded invocation, never across tenants or jobs.
 // Evaluation stays per target, including redirect-to-target and expectation rules.
 export async function verifyLinks(inputs, options = {}) {
   if (!Array.isArray(inputs) || inputs.length > 20 || new Set(inputs.map(input => input.sourceUrl)).size > 1) {
     throw new Error('A verification group requires at most 20 identical source URLs.');
   }
-  const shared = {};
+  const shared = { denseMatch: denseExactMatcher(inputs) };
   options = { ...options, now: timestamp(options.now) };
   const results = [];
   for (const input of inputs) results.push(await verifyLink(input, { ...options, [sharedDocument]: shared }));
@@ -177,7 +187,7 @@ export async function verifyLinks(inputs, options = {}) {
 /** Evaluate one admitted browser acquisition without fetching the static page again. */
 export async function verifyRenderedLinks(inputs, initial, options = {}) {
   if(!Array.isArray(initial)||initial.length!==inputs.length)throw new TypeError('Initial observations must bind the render inputs.');
-  const shared={};const results=[];
+  const shared={denseMatch:denseExactMatcher(inputs)};const results=[];
   for(const [i,input] of inputs.entries())results.push(await verifyLink(input,{...options,
     [sharedDocument]:shared,[suppliedInitial]:structuredClone(initial[i]),[forceRender]:true}));
   return results;
@@ -277,11 +287,16 @@ async function verifyHttpLink({ sourceUrl, targetUrl, targetScope = 'exact', exp
     if (options.includeHtml !== false) result.evidence.html = body.text;
     if (!body.text.trim()) throw new VerificationError('empty_document');
     let parsed;
-    try { parsed = shared ? (shared.parsed ??= parseDocument(body.text, result.finalUrl)) : parseDocument(body.text, result.finalUrl); }
+    try {
+      const denseLinkMatch = shared ? shared.denseMatch : denseExactMatcher([{targetUrl:target.url, targetScope}]);
+      const parse = () => parseDocument(body.text, result.finalUrl, { denseLinkMatch });
+      parsed = shared ? (shared.parsed ??= parse()) : parse();
+    }
     catch (error) { throw new VerificationError(error.reason ?? 'html_parse_error'); }
     const robotsHeader = response.headers.get('x-robots-tag');
     if (robotsHeader?.length > 4096) throw new VerificationError('page_directive_too_long');
     result.directives = pageDirectives(parsed.meta, robotsHeader);
+    if (options.includeCanonical === true) result.canonical = parsed.canonical;
     if (parsed.incomplete) throw new VerificationError('incomplete_html', { parseErrors: parsed.parseErrors });
     const { readiness, managedClientChallenge } = analyzeReadiness({ html: body.text, parsed, targetUrl: target.url });
     result.evidence.readiness = readiness;
@@ -325,8 +340,13 @@ async function verifyHttpLink({ sourceUrl, targetUrl, targetScope = 'exact', exp
       && (landsOnTargetPage || matchesTarget(result.finalUrl, target.url, targetScope))) {
       throw new VerificationError('source_redirects_to_target');
     }
+    if (parsed.onlyWatchedLinks && targetScope !== 'exact') throw new VerificationError('too_many_link_occurrences');
     result.occurrences = parsed.links.filter((link) => matchesTarget(link.targetUrl, target.url, targetScope));
     if (new TextEncoder().encode(JSON.stringify(result.occurrences)).byteLength > 96 * 1024) throw new VerificationError('evidence_too_large');
+    if (parsed.onlyWatchedLinks) {
+      result.evidence.extraction = 'watched_exact_destinations';
+      if (!result.occurrences.length) throw new VerificationError('too_many_link_occurrences');
+    }
     result.expectations = expectations(result.occurrences, expectedAnchor, expectedRel);
     // DP-0004-T26 site gone: a complete page without the link that is a parked, for-sale, expired,
     // default-server, placeholder or suspended page. The page itself is gone, so this is never a
