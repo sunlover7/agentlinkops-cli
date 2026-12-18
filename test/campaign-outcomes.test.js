@@ -10,7 +10,7 @@ const raw=(status='replied')=>({'Stable ID':'lead1','Sending status':status,'Eve
 test('provider result imports join exact scoped references and strip contact/message contents',async()=>{
  const plan=planOutcomeImport({...options,rows:[raw()]});assert.equal(plan.results[0].status,'ready');assert.equal(plan.results[0].input.outcome,'replied');
  const encoded=JSON.stringify(plan);assert.ok(!encoded.includes('private@'));assert.ok(!encoded.includes('never include'));assert.ok(!encoded.includes('Email'));
- const calls=[],seen=new Set();const call=async(name,input)=>{calls.push({name,input});const replayed=seen.has(input.idempotencyKey);seen.add(input.idempotencyKey);return{event:{id:'ev1',outcome:input.outcome,disposition:'accepted'},replayed};};
+ const calls=[],seen=new Set();const call=async(name,input)=>{calls.push({name,input});const replayed=seen.has(input.idempotencyKey);seen.add(input.idempotencyKey);return receipt(input,replayed);};
  assert.equal((await applyOutcomeImport(plan,call)).effects.recorded,1);assert.equal((await applyOutcomeImport(plan,call)).effects.replayed,1);assert.ok(calls.every(c=>c.name==='record_outreach_outcome'));
  assert.deepEqual(plan,planOutcomeImport({...options,rows:[raw()]}));
 });
@@ -58,7 +58,8 @@ test('frozen three-provider export profiles preserve field boundaries and ignore
   const mapped=provider==='lemlist'?{recordRef:'alo_record_ref'}:{recordRef:'alo_record_ref',status:provider==='hunter'?'Sending status':'Lead status',occurredAt:'actual_event_at',eventId:'source_event_id'};
   const plan=planOutcomeCsvImport({projectId:'p1',provider,accountRef:'account1',bindings:[{...binding,namespace:provider,recordRef:'lead-fixture-1'}],columns:mapped,csv});
   assert.ok(plan.results.some(r=>r.status==='ready'));assert.ok(!JSON.stringify(plan).includes('synthetic@'));assert.ok(!JSON.stringify(plan).includes('fixture-only body'));
-  const calls=[];await applyOutcomeImport(plan,async(name,input)=>{calls.push(input);return{event:{id:'fixture-event',outcome:input.outcome,disposition:'accepted'},replayed:false};});
+  const calls=[];const result=await applyOutcomeImport(plan,async(name,input)=>{calls.push(input);return receipt(input);});
+  assert.equal(result.effects.rowsRequiringReadback,0);
   assert.ok(calls.every(row=>!['opened','completed','won'].includes(row.outcome)));
  }
 });
@@ -70,4 +71,71 @@ test('derived source-event identity survives contact replacement and is scoped b
  const rows=[{...raw(),'Event ID':'one'},{...raw(),'Stable ID':'lead2','Event ID':'one'}];
  const plan=planOutcomeImport({...options,bindings:[binding,{...binding,recordRef:'lead2',watchId:'w2'}],rows});
  assert.equal(plan.results.filter(r=>r.status==='ready').length,2);assert.notEqual(plan.results[0].input.idempotencyKey,plan.results[1].input.idempotencyKey);
+});
+
+function receipt(input,replayed=false) {
+ const publisher=input.outcome==='do_not_contact'&&input.restrictionScope==='publisher';
+ return {replayed,progressChanged:false,event:{
+  id:'outcome_'+'a'.repeat(64),projectId:input.projectId,watchId:input.watchId,contactId:publisher?null:input.contactId??null,
+  source:input.source,outcome:input.outcome,occurredAt:input.occurredAt,receivedAt:date,
+  method:publisher?'none':input.method,validity:input.validity??null,restrictionScope:input.restrictionScope??null,disposition:'accepted',
+ }};
+}
+
+test('a different client or recipient cannot confirm the same kind of outcome',async()=>{
+ const plan=planOutcomeImport({...options,rows:[raw()]});
+ const {input}=plan.results[0],match=receipt(input);
+ for(const delta of [{projectId:'other'},{contactId:'other'},{watchId:null},{method:'none'},
+   {id:'private@fixture.invalid'},{receivedAt:{private:'sentinel'}},{validity:'valid'},{occurredAt:'2026-10-24T11:00:00Z'},
+   {restrictionScope:'contact'},{source:{...input.source,accountRef:'other'}},{source:{...input.source,eventId:'other'}},
+   {source:{...input.source,recordRef:'other'}},{source:{...input.source,namespace:'other'}}]){
+  const result=await applyOutcomeImport(plan,async()=>({...match,event:{...match.event,...delta}}));
+  assert.equal(result.effects.recorded,0);assert.equal(result.effects.rowsRequiringReadback,1);
+  assert.equal(result.results[0].effectState,'requires_readback');
+  assert.doesNotMatch(JSON.stringify(result),/private@|sentinel/);
+ }
+});
+
+test('an uncertain effect cannot be retried by a duplicate row in the same apply',async()=>{
+ const plan=planOutcomeImport({...options,rows:[raw(),raw()]});
+ let calls=0;
+ const result=await applyOutcomeImport(plan,async()=>{calls++;throw new Error('private@fixture.invalid');});
+ assert.equal(calls,1);assert.equal(result.effects.rowsRequiringReadback,2);
+ assert.ok(result.results.every(x=>x.effectState==='requires_readback'));
+ assert.doesNotMatch(JSON.stringify(result),/private@/);
+});
+
+test('spaces trimmed by the Worker cannot split an uncertain source event',async()=>{
+ const rows=['same','same ',' same'].map(eventId=>({...raw(),'Event ID':eventId}));
+ const plan=planOutcomeImport({...options,rows});
+ let calls=0;
+ const result=await applyOutcomeImport(plan,async()=>{calls++;throw new Error('lost');});
+ assert.equal(calls,1);
+ assert.deepEqual(result.results.map(r=>r.reason),['OUTCOME_READBACK_REQUIRED','invalid_source_event_reference','invalid_source_event_reference']);
+});
+
+test('a normalized publisher stop receipt has no private recipient or method',async()=>{
+ const plan=planOutcomeImport({...options,bindings:[{...binding,restrictionScope:'publisher'}],rows:[raw('unsubscribed')]});
+ const confirmed=await applyOutcomeImport(plan,async(_,input)=>{
+  const result=receipt(input);
+  result.event.occurredAt=new Date(input.occurredAt).toISOString();
+  return result;
+ });
+ assert.equal(confirmed.effects.recorded,1);
+ const mismatched=await applyOutcomeImport(plan,async(_,input)=>{
+  const result=receipt(input);
+  result.event.contactId=input.contactId;
+  return result;
+ });
+ assert.equal(mismatched.effects.rowsRequiringReadback,1);
+});
+
+test('ambiguous fallback dates stay held without changing any previously issued event key',async()=>{
+ const a=raw(),b={...raw(),'Event at':new Date(date).toISOString()};
+ const single=planOutcomeImport({...options,rows:[a]}).results[0].input;
+ const both=planOutcomeImport({...options,rows:[a,b]});
+ assert.ok(both.results.every(x=>x.status==='held'&&x.reason==='ambiguous_event_date'&&!x.input));
+ const separate=planOutcomeImport({...options,rows:[a,{...b,'Event ID':'actual-event'}]});
+ assert.deepEqual(separate.results[0].input,single);
+ assert.equal(separate.results[1].status,'ready');
 });

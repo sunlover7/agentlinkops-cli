@@ -1,3 +1,5 @@
+import {metricOptions,sourceOptions} from '../../shared/index-provenance-schemas.js';
+import {storedIndexSource} from '../../shared/index-provenance.js';
 import { z } from 'zod';
 import { validatePublicUrl } from '../verifier/url.js';
 
@@ -27,22 +29,22 @@ const SOURCE_DATA_MODES = Object.freeze({ linktrail_corpus: 'owned_corpus', data
 // however they filtered it, so `as_supplied` is the only honest ordering to claim.
 const SOURCE_ORDER_BY = Object.freeze({ linktrail_corpus: 'first_seen,desc', dataforseo: 'rank,desc', imported: 'as_supplied' });
 const SOURCE_RANK_SCALE = Object.freeze({ linktrail_corpus: null, dataforseo: 'one_thousand', imported: null });
-const discoverySource = z.enum(DISCOVERY_SOURCES);
+const discoverySource = sourceOptions(DISCOVERY_SOURCES);
 const dataMode = z.enum(DISCOVERY_DATA_MODES);
 
 // Reject a source/mode pair that cannot exist, and hold each source to its own ordering terms.
 function refineSourceShape(row, ctx) {
-  if (row.data_mode !== 'synthetic' && SOURCE_DATA_MODES[row.provider] !== row.data_mode)
+  if (row.data_mode !== 'synthetic' && SOURCE_DATA_MODES[storedIndexSource(row.provider)] !== row.data_mode)
     ctx.addIssue({ code: 'custom', message: `Data mode ${row.data_mode} does not belong to source ${row.provider}.`, path: ['data_mode'] });
 }
 function refineQueryForSource(provider, query, ctx) {
-  if (query.order_by[0] !== SOURCE_ORDER_BY[provider])
+  if (query.order_by[0] !== SOURCE_ORDER_BY[storedIndexSource(provider)])
     ctx.addIssue({ code: 'custom', message: `Source ${provider} cannot order by ${query.order_by[0]}.`, path: ['query', 'order_by'] });
-  if (query.rank_scale !== SOURCE_RANK_SCALE[provider])
+  if (query.rank_scale !== SOURCE_RANK_SCALE[storedIndexSource(provider)])
     ctx.addIssue({ code: 'custom', message: `Source ${provider} does not publish that rank scale.`, path: ['query', 'rank_scale'] });
 }
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const timestamp = z.iso.datetime({ precision: 3 });
+export const discoveryTimestamp = z.iso.datetime({ precision: 3 });
 const identifier = z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/);
 const nullableText = max => z.string().max(max).nullable();
 const publicUrl = z.string().max(4096).refine(value => {
@@ -80,8 +82,8 @@ export const DiscoveryCandidate = z.strictObject({
   source_url: publicUrl, target_url: publicUrl,
   provider: discoverySource, data_mode: dataMode,
   provider_task_id: identifier,
-  provider_retrieved_at: timestamp,
-  provider_first_seen: timestamp.nullable(), provider_prev_seen: timestamp.nullable(), provider_last_seen: timestamp.nullable(),
+  provider_retrieved_at: discoveryTimestamp,
+  provider_first_seen: discoveryTimestamp.nullable(), provider_prev_seen: discoveryTimestamp.nullable(), provider_last_seen: discoveryTimestamp.nullable(),
   provider_status: z.strictObject({ is_lost: z.boolean().nullable(), is_broken: z.boolean().nullable(), is_new: z.boolean().nullable() }),
   anchor: nullableText(4096), rel: z.array(z.string().min(1).max(128)).max(32).nullable(),
   dofollow: z.boolean().nullable(), link_type: nullableText(64),
@@ -90,45 +92,49 @@ export const DiscoveryCandidate = z.strictObject({
   links_count: count.nullable(),
   // Exactly one source's metric block, keyed by that source. No shape is mandatory across
   // sources: an owned crawl publishes what it actually observed and no authority score.
-  provider_metrics: z.union([
-    z.strictObject({ dataforseo: z.strictObject({
-      rank: count.max(1000).nullable(), page_from_rank: count.max(1000).nullable(),
-      domain_from: z.string().min(1).max(253).optional(),
-      domain_from_rank: count.max(1000).nullable(), backlink_spam_score: count.max(100).nullable(),
-      rank_scale: z.literal('one_thousand'),
-    }) }),
+  provider_metrics: metricOptions(
+    z.strictObject({
+      rank: count.max(1000).nullable().describe('Rank of this backlink on the index scale, when supplied.'),
+      page_from_rank: count.max(1000).nullable().describe('Rank of the linking page on the index scale, when supplied.'),
+      domain_from: z.string().min(1).max(253).optional().describe('Domain the index associates with the linking page.'),
+      domain_from_rank: count.max(1000).nullable().describe('Rank of the linking domain on the index scale, when supplied.'),
+      backlink_spam_score: count.max(100).nullable().describe('Spam score reported for this backlink, from 0 to 100, when supplied.'),
+      rank_scale: z.literal('one_thousand').describe('Index ranks use a scale from 0 to 1000.'),
+    }),
     z.strictObject({ imported: z.strictObject({
-      supplier: z.enum(IMPORT_SUPPLIERS),
-      supplier_row_id: nullableText(256),
+      supplier: sourceOptions(IMPORT_SUPPLIERS).describe('Source of the imported backlink export.'),
+      supplier_row_id: nullableText(256).describe('Original row identifier, when present in the export.'),
       // Caller-authored destination provenance stays separate from opaque supplier columns.
       // Older imports omit it and keep their exact destination behavior.
-      target_basis: ImportTargetBasis.optional(),
+      target_basis: ImportTargetBasis.optional().describe('Whether the destination came from the export or was supplied by the user.'),
       // What the EXPORT says about its own age, which is often nothing. `provider_retrieved_at`
       // on the row above is when WE read the file; these are different facts and conflating
       // them would let an import of a two-year-old export read as fresh data.
-      supplier_generated_at: timestamp.nullable(),
+      supplier_generated_at: discoveryTimestamp.nullable().describe('When the source generated the export, if the file reports it.'),
       // The supplier's own numbers, on the supplier's own scale, never normalised. Ahrefs DR,
       // Moz DA and Majestic Trust Flow measure different things on different scales; a single
       // "authority" column would be nonsense dressed as a metric. Each keeps its own name, and
       // the scale is the supplier's name itself.
       supplier_metrics: z.record(z.string().min(1).max(64), z.union([z.number(), z.string().max(256), z.null()]))
-        .refine(value => Object.keys(value).length <= 32, 'At most 32 supplier metrics.').nullable(),
+        .refine(value => Object.keys(value).length <= 32, 'At most 32 supplier metrics.').nullable()
+        .describe('Metric names and values on the scales used in the original export.'),
     }).superRefine((imported, ctx) => {
       if (imported.target_basis === 'user_supplied_target_expectation' && imported.supplier !== 'google_search_console')
         ctx.addIssue({ code: 'custom', message: 'A target expectation is supported only for Google Search Console imports.', path: ['target_basis'] });
-    }) }),
+    }).describe('Values supplied by the imported file and its recorded destination provenance.') }),
     z.strictObject({ linktrail_corpus: z.strictObject({
       // Real crawl facts. Outlink counts qualify a page; they are not an authority metric.
-      source_outlink_count: count.nullable(), source_external_outlink_count: count.nullable(),
-      fetch_kind: z.enum(['direct', 'rendered', 'proxied']),
+      source_outlink_count: count.nullable().describe('Outgoing links found on the source page, when counted.'),
+      source_external_outlink_count: count.nullable().describe('External outgoing links found on the source page, when counted.'),
+      fetch_kind: z.enum(['direct', 'rendered', 'proxied']).describe('Method used to retrieve the source page.'),
       // False when the body was truncated or parsing stopped early. Carries the truncation
       // rule into the data: an incomplete read can confirm a link it saw, never absence.
-      extraction_complete: z.boolean(),
-    }) }),
-  ]),
+      extraction_complete: z.boolean().describe('Whether link extraction reached the end of the source page.'),
+    }).describe('Link counts and retrieval details from the AgentLinkOps crawl.') }),
+  ),
   // Provider flags, dates and scores may never fill these independent check fields.
   verification_status: z.enum(['not_checked', 'present', 'absent', 'unknown', 'source_unavailable']),
-  verified_at: timestamp.nullable(), observation_id: identifier.nullable(), evidence_id: z.string().min(1).max(1024).nullable(),
+  verified_at: discoveryTimestamp.nullable(), observation_id: identifier.nullable(), evidence_id: z.string().min(1).max(1024).nullable(),
 }).superRefine((c, ctx) => {
   const unverified = c.verification_status === 'not_checked';
   if ([c.verified_at, c.observation_id, c.evidence_id].some(value => (value === null) !== unverified))
@@ -149,7 +155,7 @@ export const ProviderCheckpoint = z.strictObject({
 
 export const ProviderPage = z.strictObject({
   v: z.literal(DISCOVERY_VERSION), provider: discoverySource, data_mode: dataMode,
-  provider_task_id: identifier, provider_retrieved_at: timestamp,
+  provider_task_id: identifier, provider_retrieved_at: discoveryTimestamp,
   provider_total_count: count.nullable(), provider_reported_cost_microusd: count.nullable(),
   returned_rows: count.max(DISCOVERY_LIMITS.rows), rejected_rows: count, duplicate_rows: count,
   candidates: z.array(DiscoveryCandidate).max(DISCOVERY_LIMITS.rows),
@@ -180,7 +186,7 @@ export const DiscoveryRun = z.strictObject({
   provider: discoverySource, data_mode: dataMode,
   query: DiscoveryQuery, query_hash: hash,
   status: z.enum(['queued', 'running', 'succeeded', 'partial', 'failed', 'reconciliation_required']),
-  created_at: timestamp, started_at: timestamp.nullable(), finished_at: timestamp.nullable(),
+  created_at: discoveryTimestamp, started_at: discoveryTimestamp.nullable(), finished_at: discoveryTimestamp.nullable(),
   coverage: z.enum(['pending', 'complete_for_query', 'capped', 'partial', 'unknown']),
   coverage_reason: nullableText(128),
   provider_total_count: count.nullable(), checkpoint: ProviderCheckpoint.nullable(),
@@ -228,7 +234,7 @@ export async function candidateId(runId, sourceUrl, targetUrl) {
 // The ordering terms a source accepts, for a caller assembling a query it can run.
 export function sourceQueryTerms(provider) {
   discoverySource.parse(provider);
-  return { order_by: [SOURCE_ORDER_BY[provider]], rank_scale: SOURCE_RANK_SCALE[provider] };
+  return { order_by: [SOURCE_ORDER_BY[storedIndexSource(provider)]], rank_scale: SOURCE_RANK_SCALE[storedIndexSource(provider)] };
 }
 
 export async function createDiscoveryRun({ id, workspaceId, projectId, provider, query, dataMode, quoteId, maxCostMicrousd, now }) {

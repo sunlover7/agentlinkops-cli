@@ -1,5 +1,7 @@
 import {z} from 'zod';
+import {recoveryHistory} from './report-recovery-history.js';
 import {discoveryDetail,discoveryCounts,population,populationCounts} from './report-population.js';
+import {watchObservationCoverage} from './link-summary-contract.js';
 // DP-0058-T10: the one-page client link report. One website, one period, the links a client
 // asks about (live, new, back, lost, went missing, changed, won), each with its last check and
 // the observation behind it. Counts come from the same rules as get_link_summary and the
@@ -9,13 +11,17 @@ export const CLIENT_REPORT_SECTIONS=Object.freeze(['live','new','back','lost','w
 export const CLIENT_REPORT_BRANDING=Object.freeze(['agentlinkops','agency','none']);
 export const clientReportBranding=z.object({mode:z.enum(CLIENT_REPORT_BRANDING),name:z.string().trim().min(1).max(80).optional()}).strict()
  .refine(b=>b.mode==='agency'?Boolean(b.name):b.name===undefined,{message:'An agency name is required for agency branding and only allowed with it.'});
+const includeEventEvidence=z.boolean().optional().describe('Include the original saved observation on dated changes alongside the latest check. Older events may have no retained observation.');
 export const clientReportInput=z.object({
+ includeEventEvidence,
  projectId:id,
  // A calendar month (UTC) or the last 1-90 days, counted like get_link_summary. Not both.
  month:z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
  days:z.number().int().min(1).max(90).optional(),
  branding:clientReportBranding.optional(),
  limit:z.number().int().min(1).max(200).optional(),
+ includeDeliveryEvidence:z.boolean().optional().describe('Include dated recovery summaries and, with discovery:read, coverage of retained imported placements with exact destinations.'),
+ includeWatchCoverage:z.boolean().optional().describe('Set true to include observation coverage for the selected UTC period.'),
 }).strict().refine(a=>!(a.month&&a.days),{message:'Choose a month or a number of days, not both.'});
 export const clientReportItem=z.object({
  watch_id:id,source_url:z.string(),target_url:z.string(),
@@ -24,6 +30,8 @@ export const clientReportItem=z.object({
  // live rows have no event, so discovery is null. The clock is the event time, not a publish date.
  population,discovery:discoveryDetail.nullable(),
  event_at:instant.nullable(),last_checked_at:instant.nullable(),
+ event_evidence:z.object({observation_id:id,checked_at:instant}).strict().nullable().optional()
+  .describe('Saved check that produced this dated event. Null when unavailable.'),
  evidence:z.object({observation_id:id.nullable(),checked_at:instant.nullable()}).strict(),
 }).strict();
 export const clientReportSection=z.object({
@@ -39,12 +47,19 @@ export const clientReportOutput=z.object({
  counts:z.object({links:count,live:count,missing:count,couldnt_check:count,paused:count,not_checked_yet:count,prospects:count,new:count,back:count,lost:count,went_missing:count,changed:count,won:count}).strict(),
  won:z.object({state:z.literal('recorded'),reason:z.null(),clock:z.literal('win_verified_at')}).strict(),
  sections:z.object({live:clientReportSection,new:clientReportSection,back:clientReportSection,lost:clientReportSection,went_missing:clientReportSection,changed:clientReportSection,won:clientReportSection}).strict(),
- coverage:z.object({basis:z.literal('monitored_links_and_retained_change_feed'),live_clock:z.literal('read_time'),change_clock:z.literal('event_recorded_at'),changes_complete:z.boolean(),limitations:z.array(z.string())}).strict(),
+ coverage:z.object({
+   basis:z.literal('monitored_links_and_retained_change_feed'),live_clock:z.literal('read_time'),
+   change_clock:z.literal('event_recorded_at'),changes_complete:z.boolean(),limitations:z.array(z.string()),
+   import_coverage:z.object({supplied:count,enrolled:count,checked:count}).strict().optional().describe('Distinct exact source/destination pairs across retained imports by the period end. Enrolled has dated enrollment or monitoring-check evidence by that cutoff. Checked had a retained monitoring-mode observation during the period. Omitted when no qualifying imports, permission or evidence schema is available.'),
+   watch_coverage:watchObservationCoverage.optional().describe('Present when includeWatchCoverage is true. Uses the same half-open UTC window as get_link_summary. The active roster includes monitored records created before the end of that window. Unavailable and inconclusive observations count toward observed.'),
+ }).strict(),
+ recovery_history:recoveryHistory.optional(),
  notes:z.array(z.string()),
 }).strict();
 // DP-0058-T08a: client results for up to ten websites, each its own population (no pooling).
 export const EARNED_ORIGINS=Object.freeze(['import','discovery_candidate','prospect_pipeline','direct_or_unrecorded']);
 export const clientResultsInput=z.object({
+ includeEventEvidence,
  projectIds:z.array(id).min(1).max(10).refine(v=>new Set(v).size===v.length,{message:'List each website once.'}),
  month:z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
  days:z.number().int().min(1).max(90).optional(),

@@ -46,6 +46,14 @@ import { gscLinksMain } from './gsc-browser.js';
 import { skillMain, NUDGE } from './skill.js';
 import { indexMain, readIndexReceipts, locateIndexReceipt } from './index-observations.js';
 import { citationMain } from './citation.js';
+import { releaseFeatureEnabled } from '../shared/release-features.js';
+
+const citationCollection = releaseFeatureEnabled('aiCitations');
+const citationUsage = citationCollection ? `  agentlinkops citation run PANEL.json [--dir DIR] [--samples N] [--max-usd USD] [--json]
+                                            one fixed-n AI-citation epoch; evidence under
+                                            .agentlinkops/citations/; live engines need
+                                            engine-specific setup; the mock engine makes no paid calls
+` : '';
 
 const USAGE = `agentlinkops — a backlink ledger that lives in your repository
 
@@ -83,11 +91,7 @@ const USAGE = `agentlinkops — a backlink ledger that lives in your repository
                                             export GSC links through your signed-in browser
   agentlinkops mix [--lane-file FILE]… [--save FILE] [--against FILE] [--json]
                                             referring-domain mix over this ledger (no account)
-  agentlinkops citation run PANEL.json [--dir DIR] [--samples N] [--max-usd USD] [--json]
-                                            one fixed-n AI-citation epoch; evidence under
-                                            .agentlinkops/citations/; live engines need
-                                            engine-specific setup; the mock engine makes no paid calls
-  agentlinkops receive --body FILE --headers FILE   signed notification; authenticated pull
+${citationUsage}  agentlinkops receive --body FILE --headers FILE   signed notification; authenticated pull
   agentlinkops connect [--project-id ID] [--workspace ID] [--origin URL] [--selection FILE] [--oauth --issuer URL --client-id ID [--credential-ref REF]]
                                             paste an API key once; it is saved outside the
                                             repository and the key names its workspace
@@ -96,15 +100,15 @@ const USAGE = `agentlinkops — a backlink ledger that lives in your repository
   agentlinkops describe NAME [--examples] [--output-schema] [--json]  one command's exact schema
   agentlinkops call NAME [--args JSON | --file FILE | --set PATH=VALUE ...] [--dry-run] [-y]
                                             run a cloud command (retired names still resolve)
-  agentlinkops agent setup [--client ID ...] [--scope project|user] [--origin URL] [--dry-run]
+  agentlinkops agent setup [--client ID ...] [--mode managed|readonly|autonomous|all] [--scope project|user] [--origin URL] [--dry-run]
                                             core connection/reference and the right MCP view;
                                             optional --skill ID ... / --recipe ID ... / --all-skills;
                                             stores no credential unless you paste a CLI key
                                             when asked; preserves customer instructions
-  agentlinkops agent status                 what is installed where
+  agentlinkops agent status [--scope project|user] [--origin URL]  inspect installed skills and MCP view
   agentlinkops agent remove [--skill ID ...] [--recipe ID ...] [--scope project|user] [--apply] [--json]
   agentlinkops agent recover [--scope project|user] [--apply] [--json]
-  agentlinkops sync [--push-only] [--pull-only] [--dry-run] [--include-wanted] [--lifecycle] [--recover-cursors]
+  agentlinkops sync [--push-only] [--pull-only] [--dry-run] [--include-wanted] [--lifecycle] [--recover-cursors] [--json]
                                             needs AGENTLINKOPS_API_KEY or a key saved by connect
   agentlinkops check [--filter TEXT] [--all] [--json] [--fail-on-unknown]
   agentlinkops doctor                       verify ledger, verifier, cloud reachability, token
@@ -115,7 +119,9 @@ const USAGE = `agentlinkops — a backlink ledger that lives in your repository
   agentlinkops receipt history [--performance FILE.json]  claims, history and optional dated context
   agentlinkops status [--all] [--json]
   agentlinkops diff [--json]
-  agentlinkops report [--out FILE] [--title T] [--brand B] [--as-of ISO]
+  agentlinkops report [--out FILE] [--title T] [--brand B] [--prepared-on DATE]
+      Sets the preparation date (--as-of is an alias). Observations come from the current ledger.
+      Keep the exported file to preserve the report sent to a client.
                 [--include-notes] [--include-retired] [--digest-only] [--json]
                                             HTML by default; --json writes the same frozen
                                             dataset as JSON (the machine receipt)
@@ -179,7 +185,7 @@ export async function main(argv = process.argv.slice(2), options) {
   if (argv[0] === 'gsc-links') return await gscLinksMain(argv, { cwd, out });
   // Citation watches keep their own files under .agentlinkops/citations/ and never
   // touch the link ledger, so they dispatch before its requirement like context does.
-  if (argv[0] === 'citation') return await citationMain(argv.slice(1), { cwd, out, err });
+  if (argv[0] === 'citation') return await citationMain(argv.slice(1), { cwd, out, err, collection: citationCollection });
   const args = parseArgs(argv);
   const command = args._[0] ?? 'help';
   if (command === 'help' || args.help) { out(USAGE); return 0; }
@@ -191,6 +197,30 @@ export async function main(argv = process.argv.slice(2), options) {
   try {
     if (args['recover-cursors'] !== undefined && (command !== 'sync' || args['recover-cursors'] !== true || args['pull-only'] !== true || args['push-only']))
       throw new ConfigError('Cursor recovery requires agentlinkops sync --pull-only --recover-cursors; it performs no remote writes.');
+    if (command === 'sync') {
+      // Sync can upload by default. Reject unknown options and operands before taking a lock.
+      const switches = ['--pull-only', '--push-only', '--dry-run', '--include-wanted', '--lifecycle', '--recover-cursors', '--json'];
+      if (argv[0] !== 'sync' || argv.slice(1).some(arg => !switches.includes(arg)) || new Set(argv).size !== argv.length) {
+        throw new ConfigError('Use sync followed by each option at most once and without a value. Options: ' + switches.join(' '));
+      }
+    }
+    if (command === 'receive') {
+      // A signed delivery normally updates local history. Validate every token
+      // before opening the ledger, even if the signature is otherwise valid.
+      const usage = 'receive --body FILE --headers FILE [--dry-run] [--json] [--lifecycle] [--pull-only]';
+      const seen = new Set();
+      if (argv[0] !== command) throw new ConfigError(usage);
+      for (let i = 1; i < argv.length; i++) {
+        const flag = argv[i].split('=', 1)[0];
+        if (seen.has(flag)) throw new ConfigError(usage);
+        seen.add(flag);
+        if (flag === '--body' || flag === '--headers') {
+          const path = argv[i] === flag ? argv[++i] : argv[i].slice(flag.length + 1);
+          if (!path || path.startsWith('--')) throw new ConfigError(usage);
+        } else if (!['--dry-run', '--json', '--lifecycle', '--pull-only'].includes(argv[i])) throw new ConfigError(usage);
+      }
+      if (!seen.has('--body') || !seen.has('--headers')) throw new ConfigError(usage);
+    }
     if (command === 'campaign') return await campaignMain(args,{cwd,env,fetchImpl,out});
     if (command === 'lifecycle') return await lifecycleMain(args,{cwd,env,fetchImpl,out,err});
     if (command === 'admission') { const config=await loadConfig({cwd}); return await admissionMain(argv.slice(1),{client:createClient({...cloudConnection(config,env),fetchImpl}),out,err}); }
@@ -264,7 +294,7 @@ export async function main(argv = process.argv.slice(2), options) {
         map: parseMap(args.map), target: args.target,
         targetKind: args['exact-url'] ? 'exact_url' : 'domain',
         includeSubdomains: !args['no-subdomains'],
-        supplierGeneratedAt: args['generated-at'] === true ? null : (args['generated-at'] ?? null),
+        supplierGeneratedAt: args['generated-at'] ?? null,
       });
       if (result.error) { err(result.error); return 2; }
       // One object, so an agent reads the same counts and reasons the text preview prints. A file
@@ -450,7 +480,15 @@ export async function main(argv = process.argv.slice(2), options) {
       // `--as-of` is what makes a report reproducible: without it the current date is used and
       // the same ledger produces a different document tomorrow. The digest is over the DATASET,
       // so it is unchanged by a cosmetic edit to the template and changes the moment a figure does.
-      const asOf = args['as-of'] === true ? null : (args['as-of'] ?? null);
+      const asOf = args['prepared-on'] ?? args['as-of'] ?? null;
+      if (asOf === true || (args['as-of'] !== undefined && args['prepared-on'] !== undefined && args['as-of'] !== args['prepared-on'])) {
+        err('Supply one preparation date for this report.');
+        return 2;
+      }
+      if (args['prepared-on'] !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !Number.isFinite(Date.parse(asOf)) || new Date(asOf).toISOString().slice(0, 10) !== asOf)) {
+        err('--prepared-on requires a calendar date in YYYY-MM-DD format.');
+        return 2;
+      }
       const dataset = freezeDataset(ledger.entries, observations.rows, {
         activityState: await readState(config.paths.state),
         asOf: asOf ?? new Date().toISOString().slice(0, 10),
@@ -459,6 +497,9 @@ export async function main(argv = process.argv.slice(2), options) {
         includeRetired: args['include-retired'] === true,
         indexObservations: await readIndexReceipts(config.paths.indexObservations),
       });
+      if (asOf) {
+        err('The preparation date labels this export. It can include checks after the preparation date. Keep the exported file for your records.');
+      }
       if (args['digest-only']) { out(datasetDigest(dataset)); return 0; }
       // `--json` selects the machine receipt: the SAME frozen dataset, not a second serializer,
       // so an agent's JSON and a client's HTML cannot disagree about what was observed.
@@ -607,13 +648,17 @@ export async function main(argv = process.argv.slice(2), options) {
       if (!connection.projectId) { err('no project id — run agentlinkops connect'); return 2; }
       const client = createClient({ ...connection, fetchImpl });
       let next = { ...state };
-      let pushFailed = false;
+      let pushFailed = false, importReceipts = [];
+      const status = args.json ? err : out;
       if (!args['pull-only']) {
         const pushed = await pushExpectations(client, ledger.entries, state, { projectId: connection.projectId, ...selection });
         next.watches = pushed.watches;
-        out(`pushed ${pushed.pushed} (${pushed.created} new, ${pushed.retired} retired, ${pushed.local} kept local)`);
-        for (const failure of pushed.failed.slice(0, 20)) out(`  ${failure.id}: ${failure.code} ${failure.message}`);
-        if (pushed.failed.length) out(`  ${pushed.failed.length} entr(ies) the cloud refused, listed above`);
+        importReceipts=pushed.receipts;
+        status(`pushed ${pushed.pushed} (${pushed.created} new, ${pushed.retired} retired, ${pushed.local} kept local)`);
+        for (const failure of pushed.failed.slice(0, 20)) status(`  ${failure.id}: ${failure.code} ${failure.message}`);
+        if (pushed.failed.length) status(`  ${pushed.failed.length} entr(ies) the cloud refused, listed above`);
+        const metadata=importReceipts.flatMap(receipt=>receipt.rows).filter(row=>row.placement);
+        if(metadata.length)status(`Placement metadata: ${metadata.filter(row=>row.placement.retained.length>0).length} rows retained, ${metadata.filter(row=>row.placement.skipped.length>0||row.placement.unsupported.length>0).length} rows with skipped fields. Use --json for the receipt.`);
         pushFailed = pushed.failed.length > 0;
       }
       if (!args['push-only']) {
@@ -638,17 +683,18 @@ export async function main(argv = process.argv.slice(2), options) {
         await afterHistoryPersisted?.();
         next.cursors = { ...(next.cursors ?? {}), events: pulled.cursor, target_events: targets.cursor };
         next.gaps = [...(next.gaps ?? []), ...pulled.gaps, ...targets.gaps];
-        out(`pulled ${pulled.events.length} event(s) over ${pulled.pages} page(s), ${fresh.length} observation(s)${duplicates.length ? `, ${duplicates.length} already held` : ''}`);
-        if (targets.events.length) out(`pulled ${targets.events.length} target event(s) over ${targets.pages} page(s)`);
+        status(`pulled ${pulled.events.length} event(s) over ${pulled.pages} page(s), ${fresh.length} observation(s)${duplicates.length ? `, ${duplicates.length} already held` : ''}`);
+        if (targets.events.length) status(`pulled ${targets.events.length} target event(s) over ${targets.pages} page(s)`);
         // A gap is stated, never inferred. An empty feed means nothing happened; an expired
         // cursor means something happened and is gone.
         for (const gap of [...pulled.gaps, ...targets.gaps]) {
           const snapshot = snapshots.find(item => item.feed === gap.feed);
-          out(`  RESYNC ${gap.at}: ${gap.reason}; ${snapshot ? `snapshot saved to ${snapshot.path}` : 'current-state snapshot applied'}`);
+          status(`  RESYNC ${gap.at}: ${gap.reason}; ${snapshot ? `snapshot saved to ${snapshot.path}` : 'current-state snapshot applied'}`);
         }
       }
       await writeState(config.paths.state, next);
       await afterStatePersisted?.();
+      if(args.json)out(JSON.stringify({projectId:connection.projectId,importReceipts},null,2));
       return pushFailed ? 2 : 0;
     }
 

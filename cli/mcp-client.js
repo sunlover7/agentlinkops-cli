@@ -1,8 +1,11 @@
-import {CloudError} from './cloud-error.js';
+import {CloudError, retryAfterMs} from './cloud-error.js';
 import {tlsFailure, tlsCloudError} from './tls-diagnostics.js';
 import {createOAuthCredentialStore} from './oauth-credentials.js';
 import {discoverOAuth, refreshOAuthTokens} from './oauth-flow.js';
 import {restResponseContract} from '../shared/response-contract.js';
+import {AGENT_PACK_VERSION} from '../shared/agent-pack.js';
+import {CATALOG_COMMANDS} from './catalog.js';
+import {resolveCatalogCommand} from '../src/tool-views.js';
 import {SHAPES} from '../src/response-shaping.js';
 
 const sleepDefault = ms => new Promise(done => setTimeout(done, ms));
@@ -33,6 +36,7 @@ async function boundedError(response) {
   } catch { return null; } finally { reader.releaseLock(); }
 }
 const statusOf = error => (Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : null) ?? ({INSUFFICIENT_SCOPE: 403, AGENT_APPROVAL_REQUIRED: 403,
+  FEATURE_UNAVAILABLE: 404, TOOL_NOT_FOUND: 404, IDEMPOTENCY_CONFLICT: 409, WORKSPACE_MISMATCH: 409,
   GRANT_REVOKED: 401, UNAUTHORIZED: 401, CURSOR_EXPIRED: 410, RATE_LIMITED: 429,
   QUOTA_EXCEEDED: 429, SERVICE_UNAVAILABLE: 503}[error.code]) ?? 400;
 function payloadOf(result) {
@@ -45,7 +49,7 @@ function normalized(result, token) {
   if (result?.isError) {
     const error = publicError(data?.error, token);
     if (!error || typeof error.code !== 'string' || !/^[A-Z][A-Z0-9_]{1,100}$/.test(error.code)) fail('INVALID_RESPONSE', 502);
-    throw new CloudError(error.code, statusOf(error), error.details ?? null, error.message ?? null,
+    throw new CloudError(error.code, statusOf({...error,status:result._meta?.['agentlinkops/httpStatus']??error.status}), error.details ?? null, error.message ?? null,
       error, {retryAfter: error.retryAfter ?? publicError(result.retryAfter, token) ?? null,
         requestId: error.requestId ?? publicError(result.requestId, token) ?? null});
   }
@@ -56,14 +60,13 @@ function retryDelay(error, attempt, now) {
   if (!(error instanceof CloudError) || ![0, 429, 503].includes(error.status)) return null;
   if (error.status === 0 && !['CLOUD_NETWORK_ERROR', 'CLOUD_TIMEOUT'].includes(error.code)) return null;
   const value = error.retryAfter;
-  if (value == null || value === '') return Math.min(5000, 250 * 2 ** (attempt - 1));
-  const delay = /^\d+$/.test(String(value).trim()) ? Number(value) * 1000 : Date.parse(value) - now();
+  const delay = retryAfterMs(value == null ? null : String(value), now()) ?? Math.min(5000, 250 * 2 ** (attempt - 1));
   return Number.isFinite(delay) && delay >= 0 && delay <= 5000 ? delay : null;
 }
 
 async function sdkClient({url, token, workspaceId, fetchImpl}) {
   const {Client, StreamableHTTPClientTransport} = await import('@modelcontextprotocol/client');
-  const client = new Client({name: 'agentlinkops-cli', version: '0.6.20'});
+  const client = new Client({name: 'agentlinkops-cli', version: AGENT_PACK_VERSION});
   const destination = new URL(url);
   const transport = new StreamableHTTPClientTransport(destination, {
     authProvider: {token: async () => token},
@@ -71,8 +74,11 @@ async function sdkClient({url, token, workspaceId, fetchImpl}) {
       const target = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
       if (target.href !== destination.href) fail('OAUTH_TOKEN_DESTINATION_MISMATCH');
       const headers = new Headers(init.headers ?? (input instanceof Request ? input.headers : undefined));
-      if (workspaceId) headers.set('X-Workspace-ID', workspaceId);
-      headers.set('User-Agent', 'agentlinkops-cli/0.6.20');
+      if (workspaceId) {
+        headers.set('X-Workspace-ID', workspaceId);
+        headers.set('X-Expected-Workspace-ID', workspaceId);
+      }
+      headers.set('User-Agent', `agentlinkops-cli/${AGENT_PACK_VERSION}`);
       const response = await fetchImpl(input, {...init, headers, redirect: 'error', signal: AbortSignal.timeout(30000)});
       if (response.redirected || response.status >= 300 && response.status < 400
         || response.url && response.url !== destination.href) fail('OAUTH_TOKEN_DESTINATION_MISMATCH');
@@ -140,7 +146,7 @@ export function createMcpClient({origin, auth, workspaceId, projectId, credentia
       } finally { await client?.close().catch(() => {}); }
     }
   }
-  const detailed = (name, args) => Object.hasOwn(SHAPES, name) ? {format: 'detailed', ...args} : args;
+  const detailed = (name, args) => Object.hasOwn(SHAPES, name) && !SHAPES[name].defaultFormat ? {format: 'detailed', ...args} : args;
   const scoped = (name, args) => detailed(name, {...args, ...(projectId ? {projectId} : {})});
   const tool = (name, args, safeRead = false, path = null, method = 'GET') => perform(async (client, token) => {
     const data = normalized(await client.callTool({name, arguments: args}, {timeout: 30000}), token);
@@ -150,13 +156,13 @@ export function createMcpClient({origin, auth, workspaceId, projectId, credentia
     return parsed.data;
   }, {safeRead});
   return {
-    listCommands: () => perform(async (client, token) => {
+    listCommands: ({compact = false} = {}) => perform(async (client, token) => {
       const items = []; let cursor = '';
       const visited = new Set([cursor]);
       do {
         // An explicit cursor selects the SDK's per-page path. A missing cursor
         // auto-aggregates and can hide a repeated-page stop from our own guards.
-        const page = await client.listTools({cursor});
+        const page = await client.listTools({cursor, ...(compact ? {_meta: {'agentlinkops/compact': true}} : {})});
         if (!Array.isArray(page?.tools)) fail('INVALID_RESPONSE', 502);
         items.push(...page.tools);
         if (items.length > 1000) fail('INVALID_RESPONSE', 502);
@@ -165,30 +171,65 @@ export function createMcpClient({origin, auth, workspaceId, projectId, credentia
           || visited.has(page.nextCursor) || visited.size >= 100) fail('INVALID_RESPONSE', 502);
         cursor = page.nextCursor; visited.add(cursor);
       } while (true);
+      if (compact && items.some(item => Object.hasOwn(item?._meta ?? {}, 'agentlinkops/command'))) {
+        const seen = new Set();
+        const rows = items.map(item => {
+          const row = item?._meta?.['agentlinkops/command'];
+          if (!row || typeof item.name !== 'string' || !item.name || seen.has(item.name) || row.name !== item.name
+            || typeof row.readOnly !== 'boolean' || row.readOnly !== item.annotations?.readOnlyHint
+            || typeof row.scopeAuthorized !== 'boolean' || !['core','deferred'].includes(row.tier)
+            || !Array.isArray(row.scopes) || !Array.isArray(row.aliases) || typeof row.summary !== 'string' || !row.summary
+            || typeof row.toolset !== 'string' || !row.toolset || ![...row.scopes,...row.aliases].every(s => typeof s === 'string' && s)
+            || (row.availability !== undefined && row.availability !== 'unavailable')) fail('INVALID_RESPONSE', 502);
+          seen.add(item.name);
+          return {...row, description: row.summary};
+        });
+        return {version: client.getServerVersion?.()?.version ?? null, items: rows};
+      }
+      // Older servers do not supply per-tool metadata. Only fall back for a
+      // wholly legacy listing, never for a partial or contradictory catalog.
       // Meta tools are registered only on the default view, not the flat listing.
       const meta = await createSdkClient({url: auth.resource, token, workspaceId, fetchImpl});
       try {
+        // The bundled CLI may be newer than the Worker. A live index must
+        // report the serving pack and cannot mix two versions during rollout.
+        const version = client.getServerVersion?.()?.version;
+        const metaVersion = meta.getServerVersion?.()?.version;
+        if (version && metaVersion && version !== metaVersion) fail('INVALID_RESPONSE', 502);
         const described = new Map();
         for (let start = 0; start < items.length; start += 10) {
           const names = items.slice(start, start + 10).map(item => item.name);
           if (names.some(name => typeof name !== 'string' || !name || name.length > 64)) fail('INVALID_RESPONSE', 502);
           const data = normalized(await meta.callTool({name: 'describe_tools',
-            arguments: {names, include: 'input+output'}}, {timeout: 30000}), token);
+            arguments: {names, include: compact ? 'input' : 'input+output'}}, {timeout: 30000}), token);
           if (!Array.isArray(data.tools) || data.tools.length !== names.length || data.unknown?.length) fail('INVALID_RESPONSE', 502);
           for (const item of data.tools) {
             if (!names.includes(item.name) || described.has(item.name)) fail('INVALID_RESPONSE', 502);
             described.set(item.name, item);
           }
         }
-        return {items: items.map(item => ({...item, ...described.get(item.name), annotations: item.annotations}))};
+        return {version: version ?? metaVersion ?? null, items: items.map(item => ({...item, ...described.get(item.name), annotations: item.annotations}))};
       } finally { await meta.close().catch(() => {}); }
     }, {safeRead: true, all: true}),
     describeCommand: name => perform(async (client, token) => {
       const data = normalized(await client.callTool({name: 'describe_tools', arguments: {names: [name], include: 'input+output'}}, {timeout: 30000}), token);
-      if (!Array.isArray(data?.tools) || data.tools.length !== 1) fail('INVALID_RESPONSE', 502);
-      return data.tools[0];
+      if (data.tools?.length === 0 && data.unknown?.includes(name)) fail('TOOL_NOT_FOUND', 404);
+      if (!Array.isArray(data.tools) || data.tools.length !== 1 || data.unknown?.length) fail('INVALID_RESPONSE', 502);
+      const item = data.tools[0];
+      if (!item || (item.name !== name && item.requestedAs !== name)) fail('INVALID_RESPONSE', 502);
+      return item;
     }, {safeRead: true}),
-    callCommand: (name, args = {}) => tool(name, detailed(name, args)),
+    callCommand: (name, args = {}) => {
+      const canonical = resolveCatalogCommand(CATALOG_COMMANDS, name)?.name ?? name;
+      const sent = detailed(canonical, args);
+      return tool(name, sent, false, '/v1/commands/' + encodeURIComponent(canonical), 'POST').then(result => {
+        // The CLI chose detailed rows on behalf of the caller. Represent that
+        // default exactly as a key-backed call does, without changing explicit choices.
+        if (sent !== args && !Object.hasOwn(args, 'format') && result?.defaults_applied)
+          return {...result, defaults_applied: {...result.defaults_applied, format: 'detailed'}};
+        return result;
+      });
+    },
     getWorkspace: () => tool('get_workspace', {}, true, '/v1/workspace'),
     getProject: id => tool('get_project', {projectId: id}, true, '/v1/projects/' + encodeURIComponent(id)),
     importWatches: (id, watches) => tool('import_link_watches', {projectId: id, watches}, false, '/v1/watches/import', 'POST'),

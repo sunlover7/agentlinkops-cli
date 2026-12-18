@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { releaseFeatureEnabled } from '../shared/release-features.js';
 import { registerWatch, listWatches, removeWatch } from '../src/citations/watch.js';
 
 const exec = promisify(execFile);
-test('unattended fixture cadence registers, runs, reports and delivers only a decline locally', { timeout: 30_000 }, async () => {
+test('a saved citation schedule honors the release policy and can be removed', { timeout: 30_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'citation cadence-'));
   const received = [];
   const server = createServer(async (req, res) => {
@@ -47,16 +48,22 @@ test('unattended fixture cadence registers, runs, reports and delivers only a de
     const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, FIXTURE_LOG: join(dir, 'cadence.log') };
     await exec('/bin/sh', ['-c', shellCommand], { env, timeout: 12_000 });
     assert.equal(received.length, 0, 'first epoch must not alert');
-    assert.match(await readFile(reportPath, 'utf8'), /FIXTURE ONLY/);
-    panel.mockFixtures = { 'fixture question': { citations: [] } };
-    await writeFile(panelPath, JSON.stringify(panel));
-    await exec('/bin/sh', ['-c', shellCommand], { env, timeout: 12_000 });
-    assert.equal(received.length, 1, 'one decline delivered to loopback');
-    assert.equal(received[0].type, 'citation.declined');
-    assert.equal(received[0].cells[0].classification, 'declined');
-    assert.match(received[0].report.html, /FIXTURE ONLY/);
-    assert.match(received[0].report.html, /Declined/);
-    assert.match(await readFile(join(dir, 'cadence.log'), 'utf8'), /citation decline report delivered/);
+    if (releaseFeatureEnabled('aiCitations')) {
+      assert.match(await readFile(reportPath, 'utf8'), /FIXTURE ONLY/);
+      panel.mockFixtures = { 'fixture question': { citations: [] } };
+      await writeFile(panelPath, JSON.stringify(panel));
+      await exec('/bin/sh', ['-c', shellCommand], { env, timeout: 12_000 });
+      assert.equal(received.length, 1, 'one decline delivered to loopback');
+      assert.equal(received[0].type, 'citation.declined');
+      assert.equal(received[0].cells[0].classification, 'declined');
+      assert.match(received[0].report.html, /FIXTURE ONLY/);
+      assert.match(received[0].report.html, /Declined/);
+      assert.match(await readFile(join(dir, 'cadence.log'), 'utf8'), /citation decline report delivered/);
+    } else {
+      assert.match(await readFile(join(dir, 'cadence.log'), 'utf8'), /FEATURE_UNAVAILABLE: AI citation collection/u);
+      await assert.rejects(readFile(reportPath, 'utf8'), { code: 'ENOENT' });
+      await assert.rejects(readFile(join(ledgerDir, 'citations-observations.jsonl'), 'utf8'), { code: 'ENOENT' });
+    }
     await removeWatch("fixture 'quoted% panel", { execFileImpl: fakeCrontab });
     assert.equal((await listWatches({ execFileImpl: fakeCrontab })).length, 0);
     assert.equal(crontab, '# unrelated entry preserved\n');

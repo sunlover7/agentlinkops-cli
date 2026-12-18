@@ -292,7 +292,7 @@ test('every named supplier resolves its own export', async t => {
     semrush: 'Source url,Target url\n',
     majestic: 'Source URL,Target URL,Anchor Text\n',
     moz: 'Source Page,Target Page\n',
-    dataforseo: 'url_from,url_to\n',
+    backlink_index: 'url_from,url_to\n',
     linkody: 'URL,Link\n',
     bing_webmaster_tools: 'Source URL,Target URL,Anchor text\n',
     google_search_console: 'Linking page,Target page\n',
@@ -394,4 +394,17 @@ test('a large export reports duplicates across normalization slices with origina
     && candidate.verified_at === null && candidate.observation_id === null && candidate.evidence_id === null));
   assert.equal(await readFile(path, 'utf8'), contents);
   assert.deepEqual(await readdir(dirname(path)), ['large.csv'], 'preview creates no ledger or state');
+});
+
+test('supplier export times normalize once before validating rows', async t => {
+  const path = await file(t, 'time.csv', 'Referring page URL,Target URL\nhttps://publisher.example.com/ref,https://example.com/guide\n');
+  for (const timestamp of ['2026-12-03T12:00:00Z', '2026-12-03T12:00:00.000Z', '2026-12-03T13:00:00+01:00']) {
+    const result = await readImport(path, { supplier: 'ahrefs', target: 'example.com', supplierGeneratedAt: timestamp });
+    assert.equal(result.counts.accepted, 1);
+    assert.equal(result.accepted[0].provider_metrics.imported.supplier_generated_at, '2026-12-03T12:00:00.000Z');
+  }
+  for (const timestamp of [true, 'yesterday', '2026-02-30T12:00:00Z', '2026-12-03T12:00:00+99:00', '9999-12-31T23:59:59-01:00', '0000-01-01T00:00:00+01:00']) {
+    const result = await readImport(path, { supplier: 'ahrefs', target: 'example.com', supplierGeneratedAt: timestamp });
+    assert.match(result.error, /--generated-at needs an ISO timestamp/);
+  }
 });

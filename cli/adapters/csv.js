@@ -8,11 +8,12 @@ export class CsvError extends Error {
 }
 
 /** Rows of raw string cells. Quoted fields may contain commas, quotes and newlines. */
-export function parseCsv(text, { delimiter = ',' } = {}) {
+export function parseCsv(text, { delimiter = ',', rowNumbers } = {}) {
   // A BOM at the start of a spreadsheet export becomes part of the first header name, and then
   // the first column never matches anything. Excel writes one by default.
   const input = text.replace(/^﻿/u, '');
   const rows = [];
+  let worksheetRow = 1;
   let row = [], field = '', quoted = false, line = 1, started = false;
   for (let i = 0; i < input.length; i++) {
     const char = input[i];
@@ -30,14 +31,19 @@ export function parseCsv(text, { delimiter = ',' } = {}) {
     if (char === '\r') continue;
     if (char === '\n') {
       line++;
-      if (row.length || field !== '' || started) { row.push(field); rows.push(row); }
+      if (row.length || field !== '' || started) {
+        row.push(field); rows.push(row); rowNumbers?.push(worksheetRow);
+      }
+      worksheetRow++;
       row = []; field = ''; started = false;
       continue;
     }
     field += char; started = true;
   }
   if (quoted) throw new CsvError('the file ends inside a quoted field', line);
-  if (row.length || field !== '' || started) { row.push(field); rows.push(row); }
+  if (row.length || field !== '' || started) {
+    row.push(field); rows.push(row); rowNumbers?.push(worksheetRow);
+  }
   return rows;
 }
 
@@ -49,7 +55,8 @@ export const normalizeHeader = name => String(name).toLowerCase().replace(/[\s_\
  * the customer's tool gave it.
  */
 export function readTable(text, options = {}) {
-  const rows = parseCsv(text, options);
+  const rowNumbers = [];
+  const rows = parseCsv(text, { ...options, rowNumbers });
   if (!rows.length) throw new CsvError('the file is empty', 1);
   const header = rows[0].map(cell => cell.trim());
   if (!header.some(Boolean)) throw new CsvError('the first row is blank, so there are no column names', 1);
@@ -58,11 +65,11 @@ export function readTable(text, options = {}) {
     // A short or long row is a REPORT, not a silent pad or truncate: it usually means the file
     // is not the delimiter we think it is, and padding hides that until the numbers are wrong.
     if (cells.length !== header.length && cells.some(Boolean)) {
-      records.push({ line: index + 2, error: `${cells.length} value(s) for ${header.length} column(s)` });
+      records.push({ line: rowNumbers[index + 1], error: `${cells.length} value(s) for ${header.length} column(s)` });
       return;
     }
     if (!cells.some(Boolean)) return;
-    records.push({ line: index + 2, values: Object.fromEntries(header.map((name, position) => [name, cells[position] ?? ''])) });
+    records.push({ line: rowNumbers[index + 1], values: Object.fromEntries(header.map((name, position) => [name, cells[position] ?? ''])) });
   });
   return { header, records };
 }

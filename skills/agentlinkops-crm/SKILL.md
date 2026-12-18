@@ -4,6 +4,10 @@ description: Manage the AgentLinkOps local backlink and outreach CRM, user-selec
 allowed-tools: Read Bash(python3 references/portable/scripts/agentlinkops.py *) Bash(python3 references/portable/scripts/outreach-crm-draft.py *) Bash(agentlinkops *)
 ---
 
+Use this skill for backlink records, ledger sync and placement reports. For a customer choosing where to manage email drafts and follow-ups, use the Campaigns skill or [campaign quickstart](https://docs.agentlinkops.com/quickstart).
+
+For a campaign report, preserve the original client and publisher assignments, contribution revision and dated domain baseline. Count every assignment, including research and cases where nobody sent anything. A reply, promise or publication claim alone cannot verify the exact link. Record the first observation and the day-30 check separately. Distinguish new editorial domains from existing, paid, syndicated, recovered and unassigned links. Keep the correction history. Mark missing evidence and costs unknown.
+
 **The CLI's local surface is the ledger file.** `.agentlinkops/links.jsonl` in the user's repository (or a `.linktrail/` directory from an earlier install, read until `agentlinkops migrate` renames it) declares the links they expect, want and have earned. `agentlinkops check` uses the shared verifier without an account; checking a publisher still requires a read-only network fetch.
 
 The full plugin includes the CLI and its runtime dependencies. A standalone skill includes the Python helper and required references, but needs a separately installed CLI for ledger commands. Check `agentlinkops --version` and help before using local features; hosted command refresh does not install them. The CLI needs Node 22 or newer; the Python helper needs Python 3.10 or newer.

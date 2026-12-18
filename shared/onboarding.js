@@ -5,7 +5,12 @@ export const onboardingState = z.object({
   version:z.literal(1),revision:z.number().int().nonnegative(),step:z.enum(['website','google','finish','complete']),
   projectId:z.string().nullable(),gsc:z.enum(['connected','later']).nullable(),returnTo:z.string().nullable(),completedAt:z.string().nullable(),
 });
-export const onboardingResponse = z.object({required:z.boolean(),state:onboardingState.nullable()});
+export const siteMonitoringStatus = z.strictObject({
+  phase:z.enum(['not_started','waiting_for_plan','pending','looking_up','enrolling','complete','unavailable','needs_attention','paused']),
+  baselineRunId:z.string().nullable(),updatedAt:z.string().nullable(),nextLookupAt:z.null(),
+  monitoredCount:z.number().int().min(0).max(10),reasonCode:z.string().nullable(),
+});
+export const onboardingResponse = z.object({required:z.boolean(),state:onboardingState.nullable(),monitoring:siteMonitoringStatus.optional()});
 
 // Keep only the two existing account-return destinations. Never persist an OAuth code,
 // bearer, arbitrary URL or user-supplied permission scope in workspace metadata.

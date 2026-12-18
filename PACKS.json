@@ -200,9 +200,12 @@
         "references/cli.md",
         "references/disavow.md",
         "references/reports.md",
+        "references/local-crm-draft-handoff.md",
         "scripts/agentlinkops.py",
         "scripts/disavow.py",
         "scripts/report.py",
+        "scripts/outreach-crm-draft.py",
+        "scripts/portable-handoff.py",
         "scripts/migrations/001_crm.sql",
         "scripts/migrations/002_cloud_events.sql",
         "scripts/migrations/003_disavow.sql",
@@ -248,6 +251,7 @@
             "fcntl",
             "hashlib",
             "html",
+            "http",
             "importlib",
             "io",
             "ipaddress",
@@ -298,7 +302,15 @@
         "SKILL.md",
         "agents/openai.yaml",
         "references/first-campaign.md",
-        "references/mailbox-campaign.md"
+        "references/mailbox-campaign.md",
+        "scripts/hunter-readback.py"
+      ],
+      "pythonDynamicFiles": [
+        {
+          "from": "scripts/outreach-crm-draft.py",
+          "expression": "importlib.util.spec_from_file_location('portable_handoff', Path(__file__).with_name('portable-handoff.py'))",
+          "target": "scripts/portable-handoff.py"
+        }
       ]
     },
     "agentlinkops-crm": {

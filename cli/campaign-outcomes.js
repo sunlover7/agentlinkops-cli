@@ -1,10 +1,11 @@
 import {createHash} from 'node:crypto';
 import {readTable} from './adapters/csv.js';
+import {recordOutreachOutcomeOutput} from '../shared/campaign-outcome-contract.js';
 
 const VERSION='agentlinkops-outcome-import-v1';
 const hash=value=>createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
 const fail=code=>{throw Object.assign(new Error(code),{code});};
-const opaque=value=>typeof value==='string'&&value.length>0&&value.length<=200&&!/[\u0000-\u001f\u007f@]/.test(value)&&!/https?:\/\//i.test(value);
+const opaque=value=>typeof value==='string'&&value.trim()===value&&value.length>0&&value.length<=200&&!/[\u0000-\u001f\u007f@]/.test(value)&&!/https?:\/\//i.test(value);
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const validDate=value=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value.slice(0,10);
 const seal=body=>({...body,sha256:hash(body)});
@@ -26,6 +27,26 @@ function validateColumns(columns){
  for(const key of ['recordRef','status','occurredAt','eventId','validity'])if(columns[key]!=null&&(typeof columns[key]!=='string'||columns[key].length>100))fail('INVALID_OUTCOME_COLUMNS');
  if(!columns.recordRef)fail('OUTCOME_STABLE_REFERENCE_COLUMN_REQUIRED');
  if(columns.dates&&(typeof columns.dates!=='object'||Array.isArray(columns.dates)||Object.entries(columns.dates).some(([k,v])=>!OUTCOMES.includes(k)||typeof v!=='string'||v.length>100)))fail('INVALID_OUTCOME_COLUMNS');
+}
+
+// The released fallback ID includes the original timestamp spelling. Never
+// rekey a prior event. Hold equivalent instants with distinct derived IDs in
+// one batch, including a previously saved plan. Provider IDs stay independent.
+function holdAmbiguousDates(rows){
+ const groups=new Map();
+ for(const row of rows){
+  if(row.status!=='ready')continue;
+  const {source,outcome,occurredAt,validity}=row.input;
+  const prefix=[source.namespace,source.accountRef,source.recordRef,row.step??null,outcome];
+  if(source.eventId!=='export:'+hash([...prefix,occurredAt,validity??null]))continue;
+  const key=hash([...prefix,Date.parse(occurredAt),validity??null]);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(row);
+ }
+ for(const group of groups.values()){
+  if(new Set(group.map(row=>row.input.source.eventId)).size===1)continue;
+  for(const row of group){row.status='held';row.reason='ambiguous_event_date';delete row.input;}
+ }
 }
 
 /** Output contains only identity, date, normalized outcome and scoped contact-method metadata. */
@@ -81,6 +102,7 @@ export function planOutcomeImport({projectId,provider,accountRef,rows,bindings,c
  // Same source event with different content is a conflict, never input-order precedence.
  const groups=new Map();for(const row of results)if(row.input){const k=row.input.idempotencyKey;groups.set(k,[...(groups.get(k)??[]),row]);}
  for(const group of groups.values())if(new Set(group.map(row=>hash(row.input))).size>1)for(const row of group){row.status='held';row.reason='conflicting_source_event';delete row.input;}
+ holdAmbiguousDates(results);
  return seal({schemaVersion:VERSION,projectId,provider,accountRef,profile:profile.version,sourceSha256,sourceRowsSha256:hash(rows),results,effects:{sourceWrites:0,checks:0,credits:0,sends:0,enrollments:0}});
 }
 
@@ -90,18 +112,48 @@ export function planOutcomeCsvImport({csv,...options}){
  return planOutcomeImport({...options,sourceSha256:hash(csv),rows:table.records.map(r=>r.error?{__parseError:true}:r.values)});
 }
 
-export async function applyOutcomeImport(plan,call,{sourceSha256=plan?.sourceSha256}={}){
+// A response for the same kind of event can still belong to a different
+// client or recipient. A publisher-level stop deliberately omits the method.
+function checkedReceipt(input,response){
+ const parsed=recordOutreachOutcomeOutput.safeParse(response);
+ if(!parsed.success)fail('INVALID_OUTCOME_RESPONSE');
+ const {event}=parsed.data;
+ const publisher=input.outcome==='do_not_contact'&&input.restrictionScope==='publisher';
+ if(!/^outcome_[0-9a-f]{64}$/.test(event.id)||!validDate(event.receivedAt)||!validDate(event.occurredAt)||
+    Date.parse(event.occurredAt)!==Date.parse(input.occurredAt)||event.projectId!==input.projectId||
+    event.watchId!==(input.watchId??null)||event.contactId!==(publisher?null:input.contactId??null)||
+    event.outcome!==input.outcome||event.method!==(publisher?'none':input.method)||
+    event.validity!==(input.validity??null)||event.restrictionScope!==(input.restrictionScope??null)||
+    ['namespace','accountRef','recordRef','eventId'].some(name=>event.source[name]!==input.source[name]))
+  fail('INVALID_OUTCOME_RESPONSE');
+ return parsed.data;
+}
+
+export async function applyOutcomeImport(plan,call,{sourceSha256=plan?.sourceSha256,beforeApply}={}){
  const {sha256,...body}=plan??{};if(body.schemaVersion!==VERSION||sha256!==hash(body))fail('OUTCOME_PLAN_CHANGED');
  if(plan.sourceSha256!==sourceSha256)fail('OUTCOME_SOURCE_CHANGED');
  const results=[],effects={...plan.effects,recorded:0,replayed:0,rowsRequiringReadback:0};
- for(const row of plan.results){
+ const uncertain=new Set(),rows=structuredClone(plan.results);
+ holdAmbiguousDates(rows);
+ if(beforeApply)await beforeApply();
+ for(const row of rows){
   if(row.status!=='ready'){results.push({row:row.row,status:row.status,reason:row.reason});continue;}
+  // Previously sealed plans may contain IDs which the Worker would trim.
+  // Never let two spellings yield separate retry keys for the same source.
+  if(!['namespace','accountRef','recordRef','eventId'].every(key=>opaque(row.input?.source?.[key]))){
+   results.push({row:row.row,status:'held',reason:'invalid_source_reference'});continue;
+  }
   try{
-   const result=await call('record_outreach_outcome',row.input);
-   if(!result?.event||typeof result.replayed!=='boolean'||result.event.outcome!==row.input.outcome)fail('INVALID_OUTCOME_RESPONSE');
+   if(uncertain.has(row.input.idempotencyKey))fail('ORIGINAL_OUTCOME_UNCONFIRMED');
+   const result=checkedReceipt(row.input,await call('record_outreach_outcome',structuredClone(row.input)));
    effects[result.replayed?'replayed':'recorded']++;
    results.push({row:row.row,status:result.event.disposition==='accepted'?'applied':'recorded',eventId:result.event.id,disposition:result.event.disposition,replayed:result.replayed});
-  }catch(error){effects.rowsRequiringReadback++;results.push({row:row.row,status:'held',reason:error.code??error.message,effectState:'requires_readback',idempotencyKey:row.input.idempotencyKey});}
+  }catch(error){
+   uncertain.add(row.input.idempotencyKey);
+   const reason=['INVALID_OUTCOME_RESPONSE','ORIGINAL_OUTCOME_UNCONFIRMED'].includes(error?.code)?error.code:'OUTCOME_READBACK_REQUIRED';
+   effects.rowsRequiringReadback++;
+   results.push({row:row.row,status:'held',reason,effectState:'requires_readback',idempotencyKey:row.input.idempotencyKey});
+  }
  }
  return{schemaVersion:VERSION,projectId:plan.projectId,planSha256:plan.sha256,results,effects};
 }

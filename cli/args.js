@@ -1,3 +1,15 @@
+import { ConfigError } from './config.js';
+
+// parseArgs keeps only the last occurrence. A value or a repeated safety flag
+// must never make a preview fall through to a real operation.
+export function requireBareFlag(argv, args, key) {
+  if (!Object.hasOwn(args, key)) return;
+  const flag = '--' + key;
+  if (args[key] !== true || argv.filter(arg => arg === flag || arg.startsWith(flag + '=')).length !== 1) {
+    throw new ConfigError(`Use ${flag} once without a value.`);
+  }
+}
+
 export function parseArgs(argv, multi = [], initial = {}) {
   const MULTI = new Set(multi);
   const args = { _: [], ...initial };

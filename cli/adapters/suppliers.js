@@ -1,3 +1,4 @@
+import {publicIndexSource} from '../../shared/index-provenance.js';
 // Column mappings for the exports customers already have.
 //
 // The architecture matters more than any individual alias list. **A supplier preset is a
@@ -51,8 +52,8 @@ export const SUPPLIERS = Object.freeze({
     first_seen: alias('First Seen'), last_seen: alias('Last Seen'),
     nofollow: alias('Nofollow'), link_type: alias('Link Type'),
   },
-  dataforseo: {
-    label: 'DataForSEO backlinks export',
+  backlink_index: {
+    label: 'Backlink index export',
     source: alias('url_from'), target: alias('url_to'),
     anchor: alias('anchor'),
     first_seen: alias('first_seen'), last_seen: alias('last_seen', 'last_visited'),
@@ -105,7 +106,7 @@ const FIELDS = Object.freeze(['source', 'target', 'anchor', 'first_seen', 'last_
  * person deciding it. Nothing is assumed silently.
  */
 export function resolveMapping(header, { supplier = 'csv', overrides = {}, targetProvided = false } = {}) {
-  const spec = SUPPLIERS[supplier];
+  const spec = SUPPLIERS[publicIndexSource(supplier)];
   if (!spec) return { error: `unknown supplier "${supplier}". Known: ${SUPPLIER_NAMES.join(', ')}` };
   const normalized = header.map(name => ({ name, key: normalizeHeader(name) }));
   const find = names => normalized.find(column => names.includes(column.key))?.name ?? null;

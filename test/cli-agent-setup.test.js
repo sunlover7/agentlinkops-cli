@@ -22,7 +22,7 @@ import {
   planMcp,
   DEFAULT_ORIGIN,
 } from "../cli/agent-setup.js";
-import { AGENT_CLIENTS } from "../shared/agent-clients.js";
+import { AGENT_CLIENTS, MCP_MODES } from "../shared/agent-clients.js";
 
 // DP-0036-T09: one command installs the pack and the right MCP view for every detected client,
 // idempotently, without a credential, and never over a file it did not write.
@@ -127,11 +127,12 @@ test("setup installs skills and MCP entries per client, records a receipt, and i
     AGENT_CLIENTS.map((c) => c.id),
   );
   const claude = r.clients.find((c) => c.id === "claude-code");
-  assert.equal(claude.view, `${DEFAULT_ORIGIN}/mcp/all`);
+  for (const { id, view } of AGENT_CLIENTS)
+    assert.equal(r.clients.find((c) => c.id === id).view, DEFAULT_ORIGIN + view);
   assert.equal(claude.mcp.action, "written");
   assert.deepEqual(JSON.parse(await readFile(join(cwd, ".mcp.json"), "utf8")), {
     mcpServers: {
-      agentlinkops: { type: "http", url: `${DEFAULT_ORIGIN}/mcp/all` },
+      agentlinkops: { type: "http", url: claude.view },
     },
   });
   assert.equal(
@@ -155,25 +156,22 @@ test("setup installs skills and MCP entries per client, records a receipt, and i
     "codex, cursor and gemini share .agents/skills",
   );
   const codex = r.clients.find((c) => c.id === "codex");
-  assert.equal(codex.view, `${DEFAULT_ORIGIN}/mcp`);
-  assert.match(
+  assert.equal(
     await readFile(join(home, ".codex", "config.toml"), "utf8"),
-    /model = "gpt-5"\n\n\[mcp_servers\.agentlinkops\]\nurl = "https:\/\/app\.agentlinkops\.com\/mcp"\n/,
+    `model = "gpt-5"\n\n[mcp_servers.agentlinkops]\nurl = "${codex.view}"\n`,
   );
   assert.deepEqual(
     JSON.parse(await readFile(join(cwd, ".cursor", "mcp.json"), "utf8")),
-    { mcpServers: { agentlinkops: { url: `${DEFAULT_ORIGIN}/mcp` } } },
+    { mcpServers: { agentlinkops: { url: r.clients.find(c => c.id === "cursor").view } } },
   );
   assert.deepEqual(
     JSON.parse(await readFile(join(cwd, ".gemini", "settings.json"), "utf8")),
-    { mcpServers: { agentlinkops: { httpUrl: `${DEFAULT_ORIGIN}/mcp` } } },
+    { mcpServers: { agentlinkops: { httpUrl: r.clients.find(c => c.id === "gemini-cli").view } } },
   );
   const hermes = r.clients.find((c) => c.id === "hermes");
   assert.equal(hermes.mcp.action, "printed");
-  assert.match(
-    hermes.mcp.snippet,
-    /url: https:\/\/app\.agentlinkops\.com\/mcp\/all/,
-  );
+  assert.equal(hermes.mcp.snippet, `mcp_servers:\n  agentlinkops:\n    url: ${hermes.view}\n    auth: oauth\n`);
+  assert.equal(r.next.filter(line => line.includes("AGENT_APPROVAL_REQUIRED")).length, 1);
   assert.ok(
     await stat(
       join(home, ".hermes", "skills", "agentlinkops-demo", "SKILL.md"),
@@ -302,9 +300,9 @@ test("a file this command installed is refreshed when the pack changes, and the 
     { cwd, home, packDir: pack },
   );
   assert.equal(user.json.clients[0].mcp.action, "printed");
-  assert.match(
+  assert.equal(
     user.json.clients[0].mcp.snippet,
-    /claude mcp add --transport http --scope user agentlinkops https:\/\/staging\.example\/mcp\/all/,
+    `claude mcp add --transport http --scope user agentlinkops https://staging.example${AGENT_CLIENTS.find(c => c.id === "claude-code").view}`,
   );
   assert.ok(
     await stat(
@@ -601,6 +599,12 @@ test("actual five-skill installation resolves package references and runs the re
     );
   assert.equal(dirs.length, 5);
   assert.equal(dirs.includes("agentlinkops-setup"), false);
+  const campaigns = join(base, "skills", "agentlinkops-campaigns");
+  const entry = await readFile(join(campaigns, "SKILL.md"), "utf8");
+  const workflow = await readFile(join(campaigns, "references", "first-campaign.md"), "utf8");
+  assert.match(entry, /references\/first-campaign\.md#review-one-article/u);
+  assert.match(workflow, /## Review one article[\s\S]+## Plan a wider campaign/u);
+  assert.match(workflow, /Copy the request unchanged/u);
   for (const name of dirs) {
     const path = join(base, "skills", name, "SKILL.md"),
       text = await readFile(path, "utf8");
@@ -646,6 +650,7 @@ test("actual five-skill installation resolves package references and runs the re
     null,
   );
   assert.equal(await stat(receiptPath).catch(() => null), null);
+  assert.equal(await stat(join(campaigns, "SKILL.md")).catch(() => null), null);
   assert.deepEqual(
     JSON.parse(await readFile(join(f.cwd, ".mcp.json"))).mcpServers,
     {},
@@ -662,7 +667,7 @@ test("actual process death is recoverable; corrupt backups and forged config own
     execute(process.execPath, ["--input-type=module", "-e", code]),
     (e) => e.signal === "SIGKILL",
   );
-  const journal = join(f.cwd, ".agentlinkops/agent-setup-project.journal.json"),
+  const journal = privateJournal(f),
     saved = await readFile(journal, "utf8"),
     modified = JSON.parse(saved);
   modified.entries[0].after = "corrupt";
@@ -959,7 +964,7 @@ test("JSON section removal preserves exact foreign numeric values and formatting
   for (const position of ["first", "middle", "last"]) {
     const f = await fixture(t),
       file = join(f.cwd, ".mcp.json");
-    await run(["agent", "setup", "--client", "claude-code"], {
+    await run(["agent", "setup", "--client", "claude-code", "--mode", "all"], {
       ...f,
       packDir: f.pack,
     });
@@ -1471,12 +1476,17 @@ test('maintained assets and campaigns keep customer processes and records while 
   for (const id of ['agentlinkops-assets', 'agentlinkops-campaigns']) {
     const skill = await readFile(join(f.cwd, '.claude', 'skills', id, 'SKILL.md'), 'utf8');
     if (id === 'agentlinkops-campaigns') {
-      assert.match(skill, /Save the product, campaign and qualified opportunities in the customer's adopted record system\./u);
+      assert.match(skill, /For research alone, stop there\.[\s\S]+When authorized, save the product, campaign and qualified opportunities in the customer's adopted record system\./u);
       assert.match(skill, /AgentLinkOps can hold private contacts and prospect records when available and authorized; preserve those IDs when using external mail tools\./u);
+      assert.match(skill, /The optional \[backlink ledger and reporting helper\]/u);
+      const guide = await readFile(join(f.cwd, '.claude', 'skills', id, 'references', 'first-campaign.md'), 'utf8');
+      for (const choice of ['Use our existing tools.', 'Help me set up Outreach CRM.', 'Keep drafts here for now.']) {
+        assert.ok(guide.includes(`**${choice}**`), choice);
+      }
     } else {
       assert.match(skill, /customer's chosen files, CRM or other record system/u);
+      assert.match(skill, /bundled local CRM is optional/u);
     }
-    assert.match(skill, /bundled local CRM is optional/u);
   }
   assert.match(await readFile(join(f.cwd, '.claude', 'skills', 'agentlinkops-assets', 'SKILL.md'), 'utf8'), /A completed local edit does not establish that the page is deployed/u);
   assert.equal(await readFile(join(f.cwd, 'AGENTS.md'), 'utf8'), policy);
@@ -1545,7 +1555,7 @@ test("setup names the sign-in and approval steps and offers the CLI only on a te
   assert.equal(first.code, 0, first.err || first.out);
   assert.deepEqual(first.json.next.slice(0, 2), [
     "Claude Code: open it in this folder, run /mcp, select agentlinkops and choose Authenticate.",
-    `Then approve the agent's request on the Agent page: ${DEFAULT_ORIGIN}/#/access`,
+    `If the client returns AGENT_APPROVAL_REQUIRED, review its request on the Agent page at ${DEFAULT_ORIGIN}/#/access.`,
   ]);
   assert.ok(first.json.next.includes(`To use the agentlinkops CLI too, run \`npx -y agentlinkops connect\` in a terminal and paste an API key from ${DEFAULT_ORIGIN}/#/access.`));
   const keyed = await run(["agent", "setup", "--client", "claude-code"], { cwd, home, packDir: pack, env: { AGENTLINKOPS_API_KEY: `lt_${"ab".repeat(32)}` } });
@@ -1690,4 +1700,340 @@ test('held or inconsistent selected-pack metadata refuses before installation wr
     {name:'ConfigError',message:'The selected pack metadata disagrees with its files or source hold.'},
   );
   await absent(receiptAt(f));await absent(join(f.cwd,'.mcp.json'));await absent(join(f.cwd,'.claude/skills'));
+});
+
+test("new setup defaults and explicit modes cover every client without widening a rerun", async (t) => {
+  assert.deepEqual(MCP_MODES, {
+    managed: "/mcp/managed", readonly: "/mcp/managed/readonly", autonomous: "/mcp", all: "/mcp/all",
+  });
+  assert.deepEqual(Object.fromEntries(AGENT_CLIENTS.map(({ id, view }) => [id, view])), {
+    "claude-code": "/mcp/managed", codex: "/mcp", cursor: "/mcp", "gemini-cli": "/mcp", hermes: "/mcp/managed",
+  });
+  const f = await minimalFixture(t);
+  const setup = ["agent", "setup", ...AGENT_CLIENTS.flatMap(({ id }) => ["--client", id])];
+  const hermes = join(f.home, ".hermes/config.yaml");
+  await mkdir(dirname(hermes));
+  await writeFile(hermes, "model: local\n");
+  for (const mode of ["all", "readonly", "managed", "autonomous"]) {
+    const url = DEFAULT_ORIGIN + MCP_MODES[mode];
+    const choice = [...setup, "--mode=" + mode];
+    const result = await run(choice, f);
+    assert.equal(result.code, 0, result.out);
+    const receipt = JSON.parse(await readFile(receiptAt(f)));
+    assert.equal(Object.keys(receipt.mcp).length, 4);
+    for (const { id, mcp, view } of result.json.clients) {
+      assert.equal(view, url, id);
+      if (id === "hermes") {
+        assert.equal(mcp.action, "printed");
+        assert.equal(mcp.snippet, `mcp_servers:\n  agentlinkops:\n    url: ${url}\n    auth: oauth\n`);
+        assert.equal(receipt.mcp[hermes], undefined);
+        continue;
+      }
+      assert.equal(mcp.action, "written", id);
+      assert.equal(receipt.mcp[mcp.file].url, url);
+      const text = await readFile(mcp.file, "utf8");
+      assert.equal(text.split("agentlinkops" + (id === "codex" ? "]" : '"')).length, 2);
+      if (id === "codex")
+        assert.equal(text, `\n[mcp_servers.agentlinkops]\nurl = "${url}"\n`);
+      else {
+        const entry = JSON.parse(text).mcpServers.agentlinkops;
+        assert.equal(id === "gemini-cli" ? entry.httpUrl : entry.url, url);
+      }
+    }
+    const installed = await installerOwnedSnapshot(f);
+    for (const args of [choice, setup]) {
+      const again = await run(args, f);
+      assert.equal(again.code, 0, again.out);
+      for (const c of again.json.clients) {
+        assert.equal(c.view, url);
+        assert.equal(c.mcp.action, c.id === "hermes" ? "printed" : "unchanged");
+      }
+    }
+    const status = await run(["agent", "status"], f);
+    assert.equal(status.json.clients.length, 5);
+    for (const c of status.json.clients) {
+      assert.equal(c.view, c.id === "hermes" ? null : url);
+      assert.equal(c.expectedView, url);
+      assert.equal(c.mcp.state, c.id === "hermes" ? "manual" : "configured");
+    }
+    assert.deepEqual(await installerOwnedSnapshot(f), installed);
+    assert.equal(await readFile(hermes, "utf8"), "model: local\n");
+  }
+  assert.equal((await run(["agent", "remove", "--apply"], f)).code, 0);
+  assert.equal(await readFile(hermes, "utf8"), "model: local\n");
+});
+
+test("legacy owned URLs survive upgrades, mode switches preserve exact foreign bytes, recovery restores the receipt", async (t) => {
+  const f = await minimalFixture(t);
+  const claude = join(f.cwd, ".mcp.json");
+  const codex = join(f.home, ".codex/config.toml");
+  const setup = ["agent", "setup", "--client", "claude-code", "--client", "codex"];
+  await mkdir(dirname(codex));
+  await mkdir(dirname(receiptAt(f)));
+  const all = DEFAULT_ORIGIN + "/mcp/all", exec = DEFAULT_ORIGIN + "/mcp";
+  const json = `{ "large":900719925474099312345,"mcpServers":{"foreign":{"url":"${all}"},"agentlinkops":{ "url" : "${all}", "type":"http" }}, "same":1, "same":2 }\n`;
+  const toml = `model = "mine"\n\n[mcp_servers.agentlinkops]\nurl = "${exec}"\n\n[mcp_servers.other]\nurl = "${exec}"\n`;
+  await writeFile(claude, json);
+  await writeFile(codex, toml);
+  await writeFile(receiptAt(f), JSON.stringify({
+    scope: "project", origin: DEFAULT_ORIGIN, files: {}, clients: ["claude-code", "codex"],
+    mcp: {
+      [claude]: { client: "claude-code", format: "mcpServers-json", url: all },
+      [codex]: { client: "codex", format: "toml-mcp_servers", url: exec },
+    },
+  }));
+  const upgrade = await run(setup, f);
+  assert.equal(upgrade.code, 0, upgrade.out);
+  assert.deepEqual(upgrade.json.clients.map(c => c.view), [all, exec]);
+  assert.equal(await readFile(claude, "utf8"), json);
+  assert.equal(await readFile(codex, "utf8"), toml);
+  const before = await installerOwnedSnapshot(f);
+  const change = [...setup, "--mode", "readonly"];
+  const dry = await run([...change, "--dry-run"], f);
+  assert.deepEqual(dry.json.clients.map(c => c.mcp.action), ["would write", "would write"]);
+  assert.deepEqual(await installerOwnedSnapshot(f), before);
+  await assert.rejects(run(change, {
+    ...f, afterOperation: (i) => { if (i === 2) throw Error("interrupted after receipt"); },
+  }), /interrupted after receipt/);
+  const next = DEFAULT_ORIGIN + "/mcp/managed/readonly";
+  assert.equal(await readFile(claude, "utf8"), json.replace(`"url" : "${all}"`, `"url" : "${next}"`));
+  assert.equal(await readFile(codex, "utf8"), toml.replace(exec, next));
+  assert.equal(JSON.parse(await readFile(receiptAt(f))).mcp[claude].url, next);
+  assert.equal((await run(["agent", "recover", "--apply"], f)).code, 0);
+  assert.deepEqual(await installerOwnedSnapshot(f), before);
+  assert.equal((await run(change, f)).code, 0);
+  assert.equal((await run([...setup, "--mode", "all"], f)).code, 0);
+  assert.equal(await readFile(claude, "utf8"), json);
+  assert.equal((await run(["agent", "setup", "--client", "codex", "--mode", "autonomous"], f)).code, 0);
+  assert.equal(await readFile(codex, "utf8"), toml);
+  assert.equal(JSON.parse(await readFile(receiptAt(f))).mcp[claude].url, all);
+});
+
+test("a second project can use a recognized global Codex setup but cannot claim or switch it", async (t) => {
+  const f = await minimalFixture(t);
+  const setup = ["agent", "setup", "--client", "codex"];
+  assert.equal((await run([...setup, "--mode", "readonly"], f)).code, 0);
+  const before = await installerOwnedSnapshot(f);
+  const other = { ...f, cwd: join(f.root, "second-project") };
+  await mkdir(other.cwd);
+  const existing = await run(setup, other);
+  assert.equal(existing.code, 0);
+  assert.equal(existing.json.clients[0].view, DEFAULT_ORIGIN + "/mcp/managed/readonly");
+  assert.deepEqual(JSON.parse(await readFile(receiptAt(other))).mcp, {});
+  assert.equal((await run([...setup, "--mode", "managed"], other)).code, 1);
+  assert.equal((await run(["agent", "remove", "--apply"], other)).code, 0);
+  assert.deepEqual(await installerOwnedSnapshot(f), before);
+});
+
+test("invalid, repeated and optional-pack mode flags fail before any install", async (t) => {
+  const f = await minimalFixture(t);
+  for (const flags of [
+    ["--mode"], ["--mode="], ["--mode", "constructor"], ["--mode=__proto__"],
+    ["--mode", "/mcp/all"], ["--mode=bogus"], ["--mode", "readonly", "--mode=all"],
+    ["--mode=managed", "--mode=managed"], ["--mode", "--mode", "managed"],
+  ]) await assert.rejects(run(["agent", "setup", "--client", "codex", ...flags], f), /--mode/);
+  for (const sub of ["status", "remove", "recover"])
+    await assert.rejects(run(["agent", sub, "--mode=managed"], f), { name: "ConfigError" });
+  const { packDir } = await selectedPackFixture(f, "seo");
+  await assert.rejects(run(["agent", "setup", "--client", "codex", "--all-skills", "--mode=all"], { ...f, packDir }), /--mode/);
+  await absent(receiptAt(f));
+  await absent(join(f.home, ".codex/config.toml"));
+  await absent(join(f.cwd, ".agents"));
+});
+
+test("user-scoped choices persist across folders without treating printed Claude setup as installed", async (t) => {
+  const f = await minimalFixture(t);
+  const setup = ["agent", "setup", "--scope", "user", "--client", "claude-code", "--client", "cursor"];
+  assert.equal((await run([...setup, "--mode=all"], f)).code, 0);
+  const other = { ...f, cwd: join(f.root, "work") };
+  await mkdir(other.cwd);
+  const changed = await run([...setup, "--mode=readonly"], other);
+  assert.equal(changed.code, 0, changed.out);
+  const url = DEFAULT_ORIGIN + "/mcp/managed/readonly";
+  assert.equal(changed.json.clients[0].mcp.snippet, "claude mcp add --transport http --scope user agentlinkops " + url);
+  assert.equal((await run(setup, f)).json.clients[0].mcp.snippet, changed.json.clients[0].mcp.snippet);
+  const status = await run(["agent", "status", "--scope", "user"], other);
+  assert.deepEqual(status.json.clients.map(c => [c.id, c.mcp.state, c.view, c.expectedView]), [
+    ["claude-code", "manual", null, url], ["cursor", "configured", url, url],
+  ]);
+  await absent(join(f.home, ".claude.json"));
+  await absent(receiptAt(f));
+  await absent(receiptAt(other));
+});
+
+test("ambiguous definitions and custom settings block explicit mode changes atomically", async (t) => {
+  const f = await minimalFixture(t);
+  const setup = ["agent", "setup", "--client", "codex", "--client", "gemini-cli"];
+  const toml = join(f.home, ".codex/config.toml");
+  const json = join(f.cwd, ".gemini/settings.json");
+  await mkdir(dirname(json));
+  const foreign = '"n":900719925474099312345,"n":1';
+  await writeFile(json, `{ ${foreign}, "mcpServers": { "other": { "url": "keep" } } }\n`);
+  assert.equal((await run([...setup, "--mode", "all"], f)).code, 0);
+  const before = await installerOwnedSnapshot(f);
+  assert.ok(before[json].includes(foreign));
+  const requested = DEFAULT_ORIGIN + "/mcp/managed";
+  const entry = `{"httpUrl":"${DEFAULT_ORIGIN}/mcp/all"}`;
+  for (const [file, contents] of [
+    [toml, before[toml] + 'enabled = false\n'],
+    [toml, before[toml] + `[mcp_servers.other]\nurl = "${requested}"\n[mcp_servers.agentlinkops.headers]\nx = "local"\n`],
+    [toml, before[toml] + before[toml]],
+    [toml, before[toml].replace("[mcp_servers.agentlinkops]", '[mcp_servers."agentlinkops"]')],
+    [toml, `mcp_servers.agentlinkops.url = "${requested}"\n`],
+    [toml, `[mcp_servers."a\\u0067entlinkops"]\nurl = "${requested}"\n`],
+    [toml, `[mcp_servers.agentlinkops]\nurl = "https://other.example/mcp"\n[mcp_servers.other]\nurl = "${requested}"\n`],
+    [json, before[json].replace(entry, `{"headers":{},"httpUrl":"${requested}"}`)],
+    [json, before[json].replace(entry, `${entry},"agentlinkops":${entry}`)],
+    [json, before[json].replace(entry, `{"httpUrl":"other","httpUrl":"${DEFAULT_ORIGIN}/mcp/all"}`)],
+    [json, before[json].replace(entry, `{"httpUrl":"${requested}"}`)],
+    [json, '{"mcpServers":{"agentlinkops":null}}'],
+    [json, '{"mcpServers":{"agentlinkops":false},"mcpServers":{}}'],
+    [json, '{"mcpServers":[]}'],
+    [json, "null"],
+  ]) {
+    await writeFile(file, contents);
+    const result = await run([...setup, "--mode", "managed"], f);
+    assert.equal(result.code, 1, contents);
+    assert.equal(result.json.clients.find(c => c.mcp.file === file).mcp.action, "conflict");
+    assert.deepEqual(await installerOwnedSnapshot(f), { ...before, [file]: contents });
+    await writeFile(file, before[file]);
+  }
+  assert.equal((await run([...setup, "--mode=managed", "--origin=https://other.example"], f)).code, 1);
+  assert.deepEqual(await installerOwnedSnapshot(f), before);
+});
+
+test("legacy unowned sections and invalid ownership records never authorize a switch", async (t) => {
+  const f = await minimalFixture(t);
+  const setup = ["agent", "setup", "--client", "claude-code"];
+  assert.equal((await run([...setup, "--mode", "all"], f)).code, 0);
+  const path = receiptAt(f), file = join(f.cwd, ".mcp.json");
+  const original = JSON.parse(await readFile(path));
+  const config = await readFile(file);
+  for (const invalid of [
+    { ...original, scope: "user" },
+    { ...original, manualModes: { "claude-code": "managed" } },
+    { ...original, mcp: { [file]: { ...original.mcp[file], url: DEFAULT_ORIGIN + "/mcp/unknown" } } },
+  ]) {
+    await writeFile(path, JSON.stringify(invalid));
+    await assert.rejects(run([...setup, "--mode=managed"], f), /receipt is invalid/);
+    assert.deepEqual(await readFile(file), config);
+  }
+  delete original.mcp;
+  await writeFile(path, JSON.stringify(original));
+  assert.equal((await run(setup, f)).json.clients[0].view, DEFAULT_ORIGIN + "/mcp/all");
+  assert.equal((await run([...setup, "--mode=managed"], f)).code, 1);
+  assert.equal((await run(["agent", "remove", "--apply"], f)).code, 0);
+  assert.deepEqual(await readFile(file), config);
+});
+
+test("a malformed preview or repeated boolean cannot install, switch, remove or recover", async (t) => {
+  const f = await minimalFixture(t);
+  const setup = ["agent", "setup", "--client", "claude-code"];
+  const invalid = [
+    ["--dry-run=true"], ["--dry-run", "true"], ["--dry-run="], ["--dry-run=false"],
+    ["--dry-run", "--dry-run"], ["--dry-run=true", "--dry-run"], ["--dry-run", "--dry-run=false"],
+    ["--json", "false"], ["--json", "--json"], ["--all-skills=true"], ["--all-skills", "--all-skills"],
+  ];
+  for (const flags of invalid)
+    await assert.rejects(run([...setup, ...flags], f), /boolean flag/, flags.join(" "));
+  await absent(receiptAt(f));
+  await absent(join(f.cwd, ".mcp.json"));
+  await absent(join(f.cwd, ".claude"));
+
+  assert.equal((await run([...setup, "--mode=readonly"], f)).code, 0);
+  const before = await installerOwnedSnapshot(f);
+  for (const flags of invalid)
+    await assert.rejects(run([...setup, "--mode=all", ...flags], f), /boolean flag/);
+  for (const sub of ["remove", "recover"]) {
+    for (const flags of [["--apply", "true"], ["--apply", "--apply"], ["--apply=false", "--apply"], ["--apply", "--json=false"]])
+      await assert.rejects(run(["agent", sub, ...flags], f), /boolean flag/);
+  }
+  const valid = await run([...setup, "--mode=all", "--dry-run", "--json"], f);
+  assert.equal(valid.json.clients[0].mcp.action, "would write");
+  assert.deepEqual(await installerOwnedSnapshot(f), before);
+});
+
+test("status distinguishes expected and observed URLs without trusting an origin from disk", async (t) => {
+  const f = await minimalFixture(t);
+  const origin = "https://pilot.example:8443";
+  const expected = origin + "/mcp/managed/readonly", drifted = origin + "/mcp/all";
+  const setup = ["agent", "setup", "--client", "claude-code", "--origin", origin, "--mode=readonly"];
+  assert.equal((await run(setup, f)).code, 0);
+  const config = join(f.cwd, ".mcp.json"), receipt = await readFile(receiptAt(f));
+  const status = ["agent", "status", "--origin", origin];
+  const defaults = await run(["agent", "status"], f);
+  assert.equal(defaults.json.origin, DEFAULT_ORIGIN);
+  assert.equal(defaults.json.clients[0].view, null);
+  assert.equal(defaults.json.clients[0].expectedView, DEFAULT_ORIGIN + MCP_MODES.managed);
+  assert.equal(defaults.json.clients[0].mcp.state, "different");
+  assert.ok(!defaults.out.includes(origin));
+  for (const unsafe of ["https://name@pilot.example", origin + "/mcp", origin + "?key=redacted", "http://pilot.example"])
+    await assert.rejects(run(["agent", "status", "--origin", unsafe], f), /canonical https origin/);
+
+  const original = await readFile(config, "utf8");
+  for (const [contents, state, view] of [
+    [original, "configured", expected],
+    [original.replace(expected, drifted), "different", drifted],
+    [original.replace(expected, origin + "/mcp/all?key=never-echo"), "different", null],
+    [original.replace(expected, "https://never-echo.example/mcp"), "different", null],
+    [original.replace(expected, origin + "/mcp/never-echo"), "different", null],
+    ["{broken", "different", null],
+    ['{"mcpServers":{}}', "absent", null],
+  ]) {
+    await writeFile(config, contents);
+    const result = await run(status, f);
+    const client = result.json.clients[0];
+    assert.equal(client.mcp.state, state);
+    assert.equal(client.view, view);
+    assert.equal(client.expectedView, expected);
+    assert.doesNotMatch(result.out, /never-echo/);
+    let terminal;
+    await agentMain(status, { ...f, isTTY: true, env: {}, out: text => { terminal = text; } });
+    assert.ok(terminal.includes(`observed ${view ?? "-"}  expected ${expected}`));
+    assert.doesNotMatch(terminal, /never-echo/);
+    assert.equal(await readFile(config, "utf8"), contents);
+  }
+  await rm(config);
+  const missing = (await run(status, f)).json.clients[0];
+  assert.deepEqual([missing.mcp.state, missing.view, missing.expectedView], ["absent", null, expected]);
+  await absent(config);
+  assert.deepEqual(await readFile(receiptAt(f)), receipt);
+});
+
+
+function privateJournal(f) {
+  const scope = createHash("sha256").update(f.cwd).digest("hex");
+  return join(f.home, ".agentlinkops", `agent-setup-project-${scope}.journal.json`);
+}
+
+test("cross-root mode changes keep rollback bytes out of the project and recover older journals", async (t) => {
+  const f = await minimalFixture(t);
+  const config = join(f.home, ".codex/config.toml");
+  const legacy = join(f.cwd, ".agentlinkops/agent-setup-project.journal.json");
+  await mkdir(dirname(config), { recursive: true });
+  await writeFile(config, 'model = "private-sibling-setting"\n');
+  const setup = ["agent", "setup", "--client", "codex", "--mode"];
+  assert.equal((await run([...setup, "readonly"], f)).code, 0);
+  const old = await readFile(config);
+  const interrupt = async () => assert.rejects(run([...setup, "managed"], {
+    ...f, afterOperation: () => { throw Error("simulated interruption"); },
+  }), /simulated interruption/);
+  await interrupt();
+  await absent(legacy);
+  const file = privateJournal(f);
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  const bytes = await readFile(file);
+  const entry = JSON.parse(bytes).entries.find(e => e.path === config);
+  assert.deepEqual(Buffer.from(entry.before, "base64"), old);
+  assert.equal((await run(["agent", "recover", "--apply"], f)).code, 0);
+  await absent(file);
+  assert.deepEqual(await readFile(config), old);
+  await interrupt();
+  await writeFile(legacy, await readFile(file));
+  await assert.rejects(run(["agent", "recover", "--apply"], f), /Multiple recovery journals/);
+  await rm(file);
+  await assert.rejects(run([...setup, "managed"], f), /interrupted installer/);
+  assert.equal((await run(["agent", "recover", "--apply"], f)).code, 0);
+  await absent(legacy);
+  assert.deepEqual(await readFile(config), old);
 });

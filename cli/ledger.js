@@ -220,6 +220,7 @@ export function toWatchInput(entry) {
     expectedAnchor: entry.expect?.anchor ?? null,
     expectedRel: entry.expect?.rel ?? null,
     localReference: reference.slice(0, 200),
+    ...(entry.suppliedPlacement ? {suppliedPlacement:entry.suppliedPlacement} : {}),
   };
 }
 

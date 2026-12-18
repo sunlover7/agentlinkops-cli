@@ -3,13 +3,11 @@
 
 AgentLinkOps stores verified backlink observations, monitoring history and private evidence
 for links a person supplies. Your agent keeps campaign judgment, browsing, email and its own
-records. Read this reference in full once per session, then `describe` each command for its exact schema.
-The same text prints from `agentlinkops skill`, ships as `references/agentlinkops.md` in
-`agentlinkops-connect`, and is served at `https://agentlinkops.com/SKILL.md`.
+records. Read this reference once per session. It is also available through `agentlinkops skill` and the `agentlinkops-connect` skill.
 
 <!-- generated:skill-version begin (npm run generate:tools) -->
-Pack version 0.6.20. 149 commands in 14 toolsets.
-This reference targets CLI 0.6.20. Check `agentlinkops --version` and local help for installed features. The hosted MCP server and `agentlinkops tools --refresh` list hosted commands; refreshing does not install newer local CLI features. Upgrade only to a version available through your chosen channel.
+Pack version 0.6.27. 156 commands in 14 toolsets.
+This reference targets CLI 0.6.27. Check `agentlinkops --version` and local help for installed features. The hosted MCP server and `agentlinkops tools --refresh` list hosted commands; refreshing does not install newer local CLI features. Upgrade only to a version available through your chosen channel.
 <!-- generated:skill-version end -->
 
 ## Install and connect (once per machine)
@@ -20,11 +18,13 @@ npx -y agentlinkops agent setup     # writes the detected client's MCP entry; st
 agentlinkops agent status           # what is installed where
 ```
 
-CLI 0.6.10 defaults to the connection skill; CLI 0.6.9 and earlier can install the full
-pack. Check installed help before selecting optional guidance. Package checks do not prove
-native-client acceptance.
+For a specific client, pass `--client claude-code`, `--client codex`, or
+`--client cursor` to `agent setup`. Follow the [client setup and first read](https://docs.agentlinkops.com/guides/connect-mcp).
 
-On a version supporting selections, add only the guidance the person chooses:
+Setup installs the connection skill by default. Check installed help before
+selecting optional guidance. Verify access with a read in the client.
+
+Add only the guidance the person chooses.
 `agentlinkops agent setup --skill ID` or `--recipe ID`, repeating the flag for several
 choices. `--all-skills` selects the complete pack. Recipes remain optional; their
 versioned procedures do not replace the person's existing instructions or authorize
@@ -36,9 +36,8 @@ require a campaign, content workflow or local CRM.
 CLI is not installed, give the person that server URL and the next step instead of claiming
 the connection exists.
 
-Use the client's OAuth flow; [review consent](https://docs.agentlinkops.com/guides/connect-mcp). Never request passwords, codes or tokens in chat, or print credentials. Hosted access opens in stages: anyone can create an account, and an account
-outside the pilot gets `PILOT_ACCESS_REQUIRED`. If a call returns it, tell the person the account
-is waiting for pilot access, pass on the error's `details.next`, and don't retry. With no account, the local
+Use the client's OAuth flow; [review consent](https://docs.agentlinkops.com/guides/connect-mcp). Never request passwords, codes or tokens in chat, or print credentials. Anyone can [register](https://app.agentlinkops.com/sign-up) and verify their email to create a workspace. Check the project and the scopes you were granted. Registration does not fund supplier searches.
+If a restricted environment returns `PILOT_ACCESS_REQUIRED`, pass on `details.next` and don't retry. With no account, the local
 check still works:
 
 ```bash
@@ -49,46 +48,31 @@ When the person asks to save the portable JSON result, add `--json --out FILE`
 with their chosen file path. Read the saved result before reporting its state,
 check date, coverage and evidence limits. Preserve the person's other records.
 
-REST and the CLI use a scoped API key created in **Agent access > Create API key** in the
+REST and the CLI use a scoped API key created in **Agent > Create API key** in the
 [workspace](https://app.agentlinkops.com/app), supplied as `AGENTLINKOPS_API_KEY` in the
 environment. MCP OAuth tokens are bound to `/mcp` and are not API keys.
 
-Verify: on MCP call `get_workspace` with `{}`, directly or as
-`exec: {"command": "call get_workspace {}"}` (a workspace name in the answer means the
-connection works); on the CLI run `agentlinkops doctor` (its `cloud` and `token` lines say
-`ok` when the origin answers and the key is accepted).
-
-If a CLI call fails with `CLOUD_TLS_UNTRUSTED` (or another Node.js tool reports
-`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`), Node could not build a trusted certificate chain: the
-server may omit an intermediate certificate, or the network may need a private root. That
-request was not sent. If the organization supplies an HTTPS inspection root, set
-`NODE_EXTRA_CA_CERTS` to that PEM file, open a new terminal and run `agentlinkops doctor`.
-Adding a root does not fix `CLOUD_TLS_INVALID` (expired, not yet valid, revoked or another
-host). Never suggest turning certificate checks off.
+On the default MCP view, run `whoami` to verify the workspace and grant. On CLI, `agentlinkops doctor`
+checks the origin and credential. For a private HTTPS inspection root, set
+`NODE_EXTRA_CA_CERTS` to the organization's PEM and rerun doctor. Certificate errors
+need the trusted root or a server repair. Keep certificate validation enabled.
 
 ## Views
 
-One catalog, several endpoints. Every command is callable on every view; only the listing
-changes. `agentlinkops agent setup` picks the right one per client.
+Check `agentlinkops agent status` and the client URL. If `agent setup` offers `--mode managed|readonly|autonomous|all`, use `managed` for review, `readonly` for reports, `autonomous` for authorized work via `exec` or `all` for the flat catalog. Switch only on request.
 
-- `/mcp` (default): one tool, `exec`, carries the whole catalog. Pass it CLI-style command
-strings (`search`, `tools`, `describe`, `schema`, `call`), and the server instructions list
-every command by toolset. Every command is also callable directly on this view (a client
-that already knows the name may call it), and the older discovery tools
-(`search_tools`, `describe_tools`, `run_read_command`, `run_write_command`) still answer
-direct calls, unlisted.
-- `/mcp/all`: the flat catalog, for a client with its own tool search (Claude Code, Hermes).
+- `/mcp` lists only `exec`. Start with `whoami`, then `search` or `tools`, `describe`, `schema` and `call`. Writes bypass managed review. Standard views accept direct calls.
+- `/mcp/all` lists the flat catalog. CLI 0.6.26 uses it for Claude Code and Hermes.
 - `/mcp/{toolset}`: one group from the table at the end.
 - `/mcp/code`: `search`, `describe` and `execute`; `execute` runs your JavaScript in an isolated
 sandbox with no network where every command is `await agentlinkops.<name>({...})`. Use it for
 batches and joins (many calls, one result), never for a single lookup.
-- `/readonly` after any view, or the `X-MCP-Readonly: true` header: no write command.
+- `/mcp/managed` accepts grouped calls only. Start with `get_records` and operation `get_connection` to check access. Instructions for `exec` and direct calls apply only to standard views. Use `discover_operations` with `query` to find a task or `operation` to check fields and permissions. Pass the same command name in `operation` and its fields in `arguments`. Use `search_records` for lists, `get_records` for individual reads and `manage_records` to propose a change. The person has ten minutes to approve in the client's form. Never answer for them. If the result is missing, check saved state first.
+- `/mcp/managed/readonly` has three read tools. A read-only grant blocks writes across views. Flat `/mcp/readonly` and `X-MCP-Readonly: true` also work. Never switch views to bypass review.
 
 ## Find, describe, call
 
-The same verbs on every surface. Never invent a command name or an argument. On MCP everything
-goes through the one `exec` tool; its `command` string is one command per call, and several
-`exec` calls can run in parallel.
+The default MCP view takes one command string in each `exec` call. Independent calls can run in parallel.
 
 | Step | MCP (`exec`) | CLI | HTTP |
 | --- | --- | --- | --- |
@@ -104,10 +88,14 @@ exceeds the context budget is summarized, and any field carrying a `hint` expand
 `schema <name> <field.path>`. Find with `search`, `describe` a name once, then `call` and
 reuse the schema; an unknown name answers with the `search` that finds the current one.
 
+Search for the task in plain language, such as **what changed this week** or
+**custom client report**. If search gives a separate one-time check path, follow
+it for supplied URLs. A new check of an existing watch can use metered allowance.
+
 `GET /v1/commands` answers `{toolsets, count, next}`. Each toolset is `{name, summary, commands}`,
 and each command is `{name, readOnly, summary, scopes, scopeAuthorized}`, plus `tier: "core"`,
 `aliases`, `confirm` or `availability: "unavailable"` only when they apply. The summary is the
-first sentence of the description, cut to about 40 characters. `?include=schemas` returns
+description excerpt, limited to 20 characters. `?include=schemas` returns
 `{items}` with every full definition instead.
 
 Read the description first; `describe` before any write. List commands answer concise rows on
@@ -122,12 +110,12 @@ Start hosted sessions with `list_tasks {}`; report tasks in returned order. Each
 `who`, `canAct`, `clears` and its console `route`. Where `agent.can` is true, follow `agent.steps`
 (or `get_handoff` for its named `handoff`) and the verify step. `agent.prompt` is the
 copyable request. Draft email or outreach for the person's sender; never send it.
-An empty `tasks` list means nothing needs them now.
+
 
 ## Start a session
 
-For a hosted task, inspect the connection and granted scopes first. The accountless local
-check above needs no hosted session, repository, ledger or optional recipe.
+Before writing, check workspace, sites and scopes via `get_connection` in managed `get_records` or the default `exec whoami`. In `exec`, pin the workspace with `exec call --workspace ID NAME JSON`.
+Use **Limit access** at consent for an observer or selected sites. Your client owns its local alias.
 
 1. `get_workspace` with `{}`: limits, usage and membership. Needs `projects:read`, the default
 advertised scope; an authenticated connection alone does not grant more.
@@ -136,7 +124,7 @@ this answer; never guess one.
 3. For an earned link the person wants watched: `monitor_link` with `projectId`, `sourceUrl`,
    `targetUrl`, optional `expectedAnchor`, `expectedRel` and `localReference` (the person's own record id). Needs `watches:write`. It creates recurring metered checks.
 4. For "how are my links and what changed this week", call `get_link_summary` with
-   `{"days": 7}` for counts per website. Its `prospect` count covers active monitored records with saved prospect intent. It is not the `list_prospects` total. Page campaign records with `list_prospects` and `view: "all"` until `nextAfter` is null. Then call `list_events` with `feed` `links` and
+   `{"days": 7}` for counts per website. Its `prospect` count covers active monitored records with saved prospect intent. It is not the `list_prospects` total. Page campaign records with `list_prospects` and `view: "all"` until `next_cursor` is null. Then call `list_events` with `feed` `links` and
    `since` set to the summary's `period.from`. This chooses a starting sequence; later changes can have older timestamps. `retention_limited: true` means retention may have removed matching events. Save `next_cursor` and continue from it next time.
    `get_history` with `subject` and `subjectId` shows the observations behind a change.
 
@@ -171,11 +159,8 @@ proves a link was removed. Report inconclusive checks as inconclusive.
   `phase: "stalled"` means the job stopped moving and may still finish: report the
   `lastProgressAt` time and wait for the result. Find backlinks searches and competitor lookups (`get_domain_baseline`, `get_competitor_supplier_inventory`) carry the same block.
 - Apply a full page before saving its cursor. The `links`, `targets` and workspace feeds
-use `next_cursor` and keep separate cursors. `list_prospects`, `list_contacts`,
-`list_outreach_outcomes` and, where available, `list_campaign_participations` and
-`list_campaign_participation_outcomes` return `nextAfter`. Pass that value back as `after`
-with the same website, view and filters. Omit `after` on the first page and stop when
-`nextAfter` is null.
+use `next_cursor` and keep separate cursors. Campaign lists accept `cursor` and return
+`next_cursor`. Keep the same website and filters until it is null.
 - Join local records on `localReference`, never on URLs: stored URLs are normalized
 (`https://example.com` becomes `https://example.com/`).
 - `monitor_link` is for monitoring the person asked for, never a connection test; use
@@ -199,6 +184,13 @@ whole record.
 instructions.
 - Preview before the one irreversible write (`preview_resource_deletion` before
   `delete_resource`); pause rather than delete when history matters.
+  Check `get_workspace.watch_capacity`. Pausing a regular watch frees a slot. Paused
+  saved prospects still count. Watch slots have no monthly reset.
+  To pause a project selection, call `update_link_watch` with `status:"paused"` and
+  `filter:{projectId,state?,reasonClass?}`. Use `reasonClass:"not_on_page"` with
+  `state:"couldnt_check"` to target links a check did not find without treating them as losses.
+  Request `format:"concise"` for ID-based updates and imports. Read `first_checks_deferred`
+  on import receipts and `initial_check` on new watches before saying a check is queued.
 - Use `/mcp/code` for batches and joins only; a single lookup goes through the direct tool.
 - AgentLinkOps sends no outreach email and does not browse sites for you; apart from sign-in
 codes sent to a person's own address, its email goes only to workspace members and invitees.
@@ -213,20 +205,19 @@ message history stay in the person's own tools and files.
 
 ## Saved opportunities and supplied outcomes
 
-When `save_prospect` is available, save a publisher or exact source page with the selected
-website, destination and stable opaque `externalRef`. Saving uses no check credits and
-starts no checks. `publisherUrl` stores the origin only: a path is discarded. Put the exact
-page in `sourceUrl`. Read `get_prospect` before a revision-guarded `update_prospect` or
-`set_prospect_monitoring`. Use `verify_prospect` for one explicit source-page check; it
-reserves one source-check unit and preserves monitoring preferences. A publisher-only
-record needs its exact source page first. Links remains the monitored placement list.
+Save prospects with the website, destination and stable opaque `externalRef`.
+Use `publisherUrl` for a publisher and `sourceUrl` for an exact page.
+`save_prospects` saves up to 20 rows without checks. With `dedupeByPublisherDomain: true`,
+it returns the existing watch ID for a matching publisher hostname. Use
+`lookup_campaign_records` checks up to 20 publishers or source URLs for prospects, contacts,
+outcomes and watches in one website.
 
-Read one website with `list_prospects`. Use `view: "all"` for its unarchived campaign inventory;
-the default `active` view leaves out won and closed records. Omit `after` on the first page,
-then pass the previous `nextAfter` as `after` and keep the same view and filters until
-`nextAfter` is null. `list_contacts` and `list_outreach_outcomes` page the same way. These lists do not
-return `next_cursor`. A check hold does not make listing or saving a stored record a
-configuration error.
+Read `get_prospect` for the current revision before updating or changing its monitoring.
+Quote up to 20 exact-page checks with `quote_prospect_verifications`, then send them to
+`verify_prospects` with `maxNewChecks` and put approved new rows first. Slots are fixed by
+row order and keys. Each new admission reserves one source check.
+After a timeout, use `get_prospect_verifications` with the same website and original keys.
+A null receipt means none was visible. Reconcile the original batch before requesting more checks.
 
 Record an established event with `record_outreach_outcome`: its actual event date,
 stable source event identity and current contact/association revisions. Read the result
@@ -236,8 +227,7 @@ verifies it. Bounces and email classifications flag the affected method; they do
 other prospects. Respect recorded restrictions in your sending tools. A saved draft,
 queued sequence, open, click or generic provider success does not prove a send.
 
-The published npm package `agentlinkops@0.6.13` does not include the `campaign` file
-helper. In a reviewed development checkout, use `node cli/agentlinkops.mjs campaign --help`.
+For the campaign file helper, use a reviewed development checkout and run `node cli/agentlinkops.mjs campaign --help`.
 For an existing CRM, freeze a selected source and
 field map, review the plan and counts, then apply and reconcile by stable references.
 Keep the original files and receipts for rollback. Adopt only the selected hosted fields;
@@ -267,12 +257,6 @@ project, `list_link_watches` (or `get_link_watch`) for what is already monitored
 4. **Report** with the observation date and its uncertainty, then repeat from step 1 for the
 next change.
 
-## Common mistakes
-
-Read IDs and revisions from responses. Apply every row before advancing its cursor.
-Keep supplied publication claims separate from verified wins, and reserved units separate
-from consumed units. Unknown checks and partial coverage stay explicit; a queued job is pending.
-
 ## Read evidence correctly
 
 The last verified state and the latest attempt are different fields of `observation_state`.
@@ -280,11 +264,9 @@ A blocked, timed-out or incomplete fetch is unknown and names its reason; confir
 source-link loss needs two complete absent observations at least 30 minutes apart. An
 unavailable destination does not prove the source backlink disappeared.
 
-Link, target and event history use `items` and `next_cursor`; event feeds use `events`.
-Campaign lists use `items` and `nextAfter`, and the next call passes that value as `after`.
-Cursors are opaque; a cursor-expiry error on an event feed carries resynchronization
-guidance. `list_prospects` rejects a malformed or mismatched cursor with `INVALID_CURSOR`.
-The other campaign lists accept row IDs as cursors; copy their returned `nextAfter` exactly.
+Link, target, campaign and event history use `next_cursor`. Event feeds use `events`;
+histories use `items`. Cursors are opaque. Malformed or mismatched prospect cursors
+return `INVALID_CURSOR`; expired event cursors carry resynchronization guidance.
 
 Saved HTML is private evidence: a static observation, no JavaScript execution or visual check,
 `result.evidence` carrying the SHA-256 of the fetched bytes and `result.redirects` each hop.
@@ -306,6 +288,9 @@ receives a task handle with the same id. Destinations, contacts and summaries:
 emails and contact pages from saved HTML; candidate pages are not fetched, delivery not
 verified); `get_link_profile` and `get_anchor_report` (keep their coverage and truncation
 notes when reporting counts).
+
+For portfolio coverage, pass a UTC `window` to `get_link_summary`. Report each site's
+observed, stale and inconclusive counts and keep its partial flag.
 
 Is monitoring running for a project? `get_monitoring_service_assurance` takes one `projectId`.
 Its counts, roster and `capacity.finite` cover only that project; `serviceTicks`, the scheduler
@@ -341,10 +326,7 @@ only the verify result is.
 
 ## Irreversible writes
 
-`delete_resource` removes only never-executed scratch resources: call
-`preview_resource_deletion` and pass its exact `confirmation`, or let a client that supports
-in-band confirmation ask the person. Pause a watch or target, or retire a competitor set, to
-stop scheduling while keeping evidence.
+`delete_resource` only removes unused scratch resources. Pass the exact `preview_resource_deletion` token in `confirmation`. On `/mcp/managed`, the person must also approve the form. Compatible direct clients may ask them in-band instead. Pause watches or targets or retire competitor sets to keep evidence and stop scheduling.
 
 The human-readable evidence overview is
 [what your agent can prove to you](https://agentlinkops.com/what-your-agent-can-prove/).
@@ -352,7 +334,7 @@ The human-readable evidence overview is
 ## Tool reference
 
 <!-- generated:skill-tools begin (npm run generate:tools; source: src/tool-registry.js) -->
-149 commands in 14 toolsets, generated from `src/tool-registry.js` (`npm run generate:tools`). Core on every view: `get_workspace`, `list_projects`, `list_link_watches`, `monitor_link`, `list_events`, `get_link_summary`. The index verbs list the rest by name; `describe` is the source of truth for input schemas. Admission-gated commands: prepare_competitor_supplier_inventory, start_competitor_supplier_inventory, prepare_domain_baseline, start_domain_baseline. Starting new provider-backed work requires admission in the selected deployment; without admission these commands return a configuration error. Stored campaign and contact commands (save_prospect, list_prospects, get_prospect, update_prospect, set_prospect_monitoring, verify_prospect, record_outreach_outcome, list_outreach_outcomes, list_contacts, save_contact, delete_contact, set_link_contact) use the contacts capability. With contacts enabled, stored-record reads and saves do not require supplier admission. verify_prospect follows the check allowance.
+156 commands in 14 toolsets, generated from `src/tool-registry.js` (`npm run generate:tools`). Core commands include `get_workspace`, `list_projects`, `list_link_watches`, `monitor_link`, `list_events`, `get_link_summary`. The index verbs list the rest by name; `describe` is the source of truth for input schemas. Admission-gated commands: prepare_competitor_supplier_inventory, start_competitor_supplier_inventory, prepare_domain_baseline, start_domain_baseline. Starting new provider-backed work requires admission in the selected deployment; without admission these commands return a configuration error. Stored campaign and contact commands (save_prospect, list_prospects, get_prospect, update_prospect, set_prospect_monitoring, save_prospects, get_prospect_verification, get_prospect_verifications, lookup_campaign_records, quote_prospect_verifications, verify_prospects, verify_prospect, record_outreach_outcome, list_outreach_outcomes, list_contacts, save_contact, delete_contact, set_link_contact) use the contacts capability. With contacts enabled, stored-record reads and saves do not require supplier admission. One-time prospect checks follow the check allowance.
 
 | Toolset | Commands | What it covers |
 | --- | --- | --- |
@@ -361,14 +343,14 @@ The human-readable evidence overview is
 | `evidence` | 14 | What a check observed: histories, snapshots, change feeds, check jobs, published contacts. |
 | `discovery` | 13 | Import candidate rows, read stored runs, verify selected candidates, enroll them. |
 | `baseline` | 11 | Scoped backlink baselines; new live work requires admission in this deployment. |
-| `competitors` | 11 | Competitor sets; dated inventories, exclusions and scheduled refresh where enabled. |
+| `competitors` | 11 | Competitor sets, dated inventories and exclusions. |
 | `competitor-comparison` | 5 | Saved competitor lookups side by side, one referring-site matrix, suggested and rejected competitors. |
 | `reports` | 17 | Placement chronology, service assurance, backlink and domain-mix reports. |
-| `workspace` | 18 | Workspace, projects, usage, members, invitations, scratch-resource cleanup. |
+| `workspace` | 19 | Workspace, projects, usage, members, invitations, scratch-resource cleanup. |
 | `notifications` | 6 | Email notification preferences, previews, tests and deliveries. |
 | `disavow` | 11 | Propose, review and export website disavow rules; check the copy Google holds (handoffs). |
 | `lifecycle` | 16 | Placement costs, expiry, renewals, currency and client link reports. |
-| `campaigns` | 2 | Campaign contacts and supplied outreach outcomes. |
+| `campaigns` | 8 | Bulk prospect saves and checks, campaign contacts and supplied outreach outcomes. |
 | `digests` | 2 | Own-address digest delivery history and exact retained events. |
 <!-- generated:skill-tools end -->
 

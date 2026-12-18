@@ -315,11 +315,42 @@ export async function campaignMain(args,{cwd=process.cwd(),env=process.env,out=c
   const {planOutcomeImport,planOutcomeCsvImport,applyOutcomeImport}=await import('./campaign-outcomes.js');
   if(action==='outcomes-plan'){
    const source=await file('source'),mapping=await json('mapping'),bindings=await json('bindings');
-   const common={projectId:args['project-id'],provider:args.provider,accountRef:args['account-ref'],bindings,...mapping};
+   if(!mapping||typeof mapping!=='object'||Array.isArray(mapping)||
+      Object.keys(mapping).some(key=>!['columns','statusMap'].includes(key)))fail('INVALID_OUTCOME_MAPPING');
+   const common={projectId:args['project-id'],provider:args.provider,accountRef:args['account-ref'],bindings,
+    columns:mapping.columns,statusMap:mapping.statusMap};
    result=args.format==='csv'?planOutcomeCsvImport({...common,csv:source}):planOutcomeImport({...common,rows:parseCampaignSource(source,{format:args.format??'json'}),sourceSha256:hash(source)});
-  }else result=await applyOutcomeImport(await json('plan'),await command(),{sourceSha256:hash(await file('source'))});
+  }else{
+   const plan=await json('plan'),sourceSha256=hash(await file('source'));
+   let receipt;
+   const checkReceipt=async()=>{
+    const entry=await lstat(outputPath).catch(()=>null),file=await receipt.stat();
+    if(!entry?.isFile()||entry.dev!==file.dev||entry.ino!==file.ino||
+       file.nlink!==1||(file.mode&0o077)!==0)fail('OUTCOME_RECEIPT_READBACK_REQUIRED');
+   };
+   try{
+    result=await applyOutcomeImport(plan,await command(),{sourceSha256,beforeApply:async()=>{
+     // Claim the exact private file after validation, before any submission.
+     // A lost process leaves the original plan reference for reconciliation.
+     receipt=await open(outputPath,'wx',0o600);
+     const marker=Buffer.from(JSON.stringify({effectState:'requires_readback',planSha256:plan.sha256})+'\n');
+     const written=await receipt.write(marker,0,marker.length,0);
+     if(written.bytesWritten!==marker.length)fail('OUTCOME_RECEIPT_NOT_RESERVED');
+     await receipt.sync();
+     await checkReceipt();
+    }});
+    // The positional write left the handle at zero. Keep the same descriptor
+    // so that a replaced path can never redirect private result rows.
+    const bytes=Buffer.from(JSON.stringify(result,null,2)+'\n');
+    await checkReceipt();
+    await receipt.writeFile(bytes);
+    await receipt.truncate(bytes.length);
+    await receipt.sync();
+    await checkReceipt();
+   }finally{await receipt?.close();}
+  }
  }
- await writeFile(outputPath,JSON.stringify(result,null,2)+'\n',{flag:'wx',mode:0o600});
+ if(action!=='outcomes-apply')await writeFile(outputPath,JSON.stringify(result,null,2)+'\n',{flag:'wx',mode:0o600});
  out(JSON.stringify({file:outputPath,sha256:hash(JSON.stringify(result,null,2)+'\n'),rows:result.results?.length??null,effects:result.effects??null}));
  return result.results?.some(row=>row.status==='held')?2:0;
 }

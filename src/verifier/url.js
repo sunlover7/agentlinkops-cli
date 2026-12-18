@@ -30,7 +30,16 @@ export function validatePublicUrl(input) {
   return { valid: true, url: url.href, hostname };
 }
 
+// Both exact comparison and the bounded multi-watch scan use this URL identity.
+export function exactTargetKey(url) {
+  const value = new URL(url);
+  value.hostname = value.hostname.toLowerCase().replace(/\.$/, '');
+  value.hash = '';
+  return value.href;
+}
+
 export function matchesTarget(candidate, target, scope) {
+  if (scope === 'exact') return exactTargetKey(candidate) === exactTargetKey(target);
   const found = new URL(candidate);
   const wanted = new URL(target);
   found.hostname = found.hostname.toLowerCase().replace(/\.$/, '');
@@ -46,10 +55,6 @@ export function matchesTarget(candidate, target, scope) {
         && (found.pathname === wanted.pathname || found.pathname.startsWith(prefix))
         && (!wanted.search || found.search === wanted.search);
     }
-    case 'exact':
-      found.hash = '';
-      wanted.hash = '';
-      return found.href === wanted.href;
     default:
       return false;
   }

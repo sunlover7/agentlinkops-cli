@@ -217,7 +217,7 @@ export function renderReport(dataset, { brand = null } = {}) {
 <title>${escape(dataset.title)}</title><style>${STYLE}</style></head>
 <body>
 <h1>${escape(dataset.title)}</h1>
-<p class="sub">${brand ? `${escape(brand)} &middot; ` : ''}Prepared ${escape(dataset.as_of)}</p>
+<p class="sub">${brand ? `${escape(brand)} &middot; ` : ''}Prepared ${escape(dataset.as_of)}${hasActivity ? ". Each row shows the latest observation in the supplied ledger." : ""}</p>
 <div class="cards">
 ${card('links in report', dataset.totals.entries)}
 ${card(hasActivity ? 'retained present' : 'present', dataset.totals.present ?? 0)}

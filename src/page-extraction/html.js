@@ -161,13 +161,15 @@ function contentBlocks(nodes) {
   return { blocks, truncated };
 }
 
-export function parseDocument(html, pageUrl, { includeMetadata = false, textLimit = null, landmarkRegions = false, content = false, bounds = PARSE_BOUNDS } = {}) {
+export function parseDocument(html, pageUrl, { includeMetadata = false, textLimit = null, landmarkRegions = false, content = false, denseLinkMatch = null, bounds = PARSE_BOUNDS } = {}) {
   const limits = { ...PARSE_BOUNDS, ...bounds };
   if (typeof html !== 'string') throw new TypeError('HTML must be a string');
   const errors = [];
   let elements = 0;
   let anchorElements = 0;
   const parserStart = performance.now();
+  // The verifier can scan a larger document while materializing only watched links.
+  const scanLimit = denseLinkMatch ? Math.max(limits.anchors, 5000) : limits.anchors;
   const treeAdapter = {
     ...defaultTreeAdapter,
     createElement(tagName, namespaceURI, attrs) {
@@ -177,7 +179,7 @@ export function parseDocument(html, pageUrl, { includeMetadata = false, textLimi
         error.reason = 'document_too_complex';
         throw error;
       }
-      if ((tagName === 'a' || tagName === 'area') && ++anchorElements > limits.anchors && !limits.truncateAnchors) {
+      if ((tagName === 'a' || tagName === 'area') && ++anchorElements > scanLimit && !limits.truncateAnchors) {
         const error = new Error('too_many_link_occurrences');
         error.reason = 'too_many_link_occurrences';
         throw error;
@@ -258,10 +260,11 @@ export function parseDocument(html, pageUrl, { includeMetadata = false, textLimi
       }
     }
   }
+  const dense = Boolean(denseLinkMatch && anchorElements > limits.anchors);
   let anchorsSeen = 0, linksTruncated = false;
   for (const node of nodes) {
     if (!['a', 'area'].includes(node.tagName)) continue;
-    if (++anchorsSeen > limits.anchors) { linksTruncated = true; break; }
+    if (++anchorsSeen > scanLimit) { linksTruncated = true; break; }
     const href = attr(node, 'href');
     if (href === undefined) continue;
     if (href.length > 8192) {
@@ -272,6 +275,15 @@ export function parseDocument(html, pageUrl, { includeMetadata = false, textLimi
     let target;
     try { target = new URL(href, baseUrl); } catch { continue; }
     if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) continue;
+    if (dense) {
+      if (performance.now() - parserStart > limits.parseMs) {
+        throw Object.assign(new Error('document_too_complex'), { reason: 'document_too_complex' });
+      }
+      if (!denseLinkMatch(target.href)) continue;
+      if (links.length >= limits.anchors) {
+        throw Object.assign(new Error('too_many_link_occurrences'), { reason: 'too_many_link_occurrences' });
+      }
+    }
     const location = node.sourceCodeLocation;
     links.push({
       href,
@@ -284,7 +296,7 @@ export function parseDocument(html, pageUrl, { includeMetadata = false, textLimi
       ...(landmarkRegions ? { region: landmarkRegion(node) } : {}),
     });
   }
-  const result = { links, linksTruncated, meta, title, baseUrl, canonical, hasScript, hasPasswordInput, hasChallengeScript, visibleText, incomplete: errors.length > 0, parseErrors: errors };
+  const result = { links, linksTruncated, ...(dense ? { onlyWatchedLinks: true } : {}), meta, title, baseUrl, canonical, hasScript, hasPasswordInput, hasChallengeScript, visibleText, incomplete: errors.length > 0, parseErrors: errors };
   if (content) result.content = contentBlocks(nodes);
   if (includeMetadata) {
     const description = nodes.find(node => node.tagName === 'meta' && (attr(node, 'name') ?? '').toLowerCase() === 'description');

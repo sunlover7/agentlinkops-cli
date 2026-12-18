@@ -1,3 +1,5 @@
+import {aioCredentials} from './env.js';
+import {releaseFeatureEnabled} from '../shared/release-features.js';
 // `agentlinkops doctor` — one command that says whether this installation works.
 //
 // Each check is one plain line with a verdict, and a failing line carries exactly one fix.
@@ -289,29 +291,31 @@ export async function doctorMain(argv = [], { cwd = process.cwd(), out = console
   }
   // Doctor does not contact citation providers or validate saved browser sessions.
   // Environment presence must not imply an engine can run successfully.
-  const aioCredentials = Boolean(env.DATAFORSEO_LOGIN && env.DATAFORSEO_PASSWORD);
-  checks.push({
-    status: 'skip', name: 'citations',
-    detail: `${aioCredentials ? 'google-aio credentials are set but unverified; ' : ''}live engines were not checked; configure the selected engine credentials or browser session. Mock runs work offline`,
-  });
-
-  // Browser engines: the Camoufox stack. Each missing piece names its fix; none
-  // of it fails doctor, because API and mock engines do not need it.
-  try {
-    await import('playwright-core');
-    const { execFile } = await import('node:child_process');
-    const camoufoxOk = await new Promise((resolve) => {
-      // `camoufox path` resolves the fetched browser and exits 0; the launcher
-      // has no --version flag and exits nonzero on it.
-      execFile('camoufox', ['path'], { timeout: 8000 }, (error) => resolve(!error));
+  if (releaseFeatureEnabled('aiCitations')) {
+    const aioConfigured = Boolean(aioCredentials(env));
+    checks.push({
+      status: 'skip', name: 'citations',
+      detail: `${aioConfigured ? 'google-aio credentials are set but unverified; ' : ''}live engines were not checked; configure the selected engine credentials or browser session. Mock runs work offline`,
     });
-    if (camoufoxOk) {
-      checks.push({ status: 'ok', name: 'browser', detail: 'playwright-core + camoufox present; browser dependencies present; proxy and account access remain unverified' });
-    } else {
-      checks.push({ status: 'skip', name: 'browser', detail: 'playwright-core ok but camoufox missing', fix: 'python3 -m pip install cloverlabs-camoufox[geoip] && python3 -m camoufox fetch' });
+
+    // Browser engines: the Camoufox stack. Each missing piece names its fix; none
+    // of it fails doctor, because API and mock engines do not need it.
+    try {
+      await import('playwright-core');
+      const { execFile } = await import('node:child_process');
+      const camoufoxOk = await new Promise((resolve) => {
+        // `camoufox path` resolves the fetched browser and exits 0; the launcher
+        // has no --version flag and exits nonzero on it.
+        execFile('camoufox', ['path'], { timeout: 8000 }, (error) => resolve(!error));
+      });
+      if (camoufoxOk) {
+        checks.push({ status: 'ok', name: 'browser', detail: 'playwright-core + camoufox present; browser dependencies present; proxy and account access remain unverified' });
+      } else {
+        checks.push({ status: 'skip', name: 'browser', detail: 'playwright-core ok but camoufox missing', fix: 'python3 -m pip install cloverlabs-camoufox[geoip] && python3 -m camoufox fetch' });
+      }
+    } catch {
+      checks.push({ status: 'skip', name: 'browser', detail: 'browser engines unavailable: playwright-core not installed', fix: 'npm install playwright-core (API and mock engines are unaffected)' });
     }
-  } catch {
-    checks.push({ status: 'skip', name: 'browser', detail: 'browser engines unavailable: playwright-core not installed', fix: 'npm install playwright-core (API and mock engines are unaffected)' });
   }
 
   out(`agentlinkops doctor — ${config.dir}`);

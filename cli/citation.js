@@ -1,3 +1,4 @@
+import {aioCredentials} from './env.js';
 // `agentlinkops citation` — watch AI citations as placements, locally.
 //
 // One prompt panel, run against engine APIs with the customer's own key, a hard
@@ -79,10 +80,17 @@ Output language: citation RATE with a Wilson interval and n, classified against 
 previous epoch as declined, grown or not_distinguishable — never "removed", never
 "stable", and insufficient_data when n is too thin to interpret.`;
 
-export async function citationMain(argv = [], { cwd = process.cwd(), out = console.log, err = console.error, env = process.env } = {}) {
+const RETAINED_COMMANDS = new Set(['inventory', 'gap', 'export-sources', 'report', 'sessions', 'logout']);
+const RETAINED_USAGE = 'AI citation collection is unavailable in this release. Retained local evidence supports citation inventory, gap, export-sources and report. Use citation sessions, logout, or watch --list / --remove to manage existing local resources.';
+
+export async function citationMain(argv = [], { cwd = process.cwd(), out = console.log, err = console.error, env = process.env, collection = true } = {}) {
   const args = parseArgs(argv, ['prompt', 'alias']);
   const command = args._[0] ?? 'help';
-  if (command === 'help' || args.help) { out(USAGE); return 0; }
+  if (command === 'help' || args.help) { out(collection ? USAGE : RETAINED_USAGE); return 0; }
+  if (!collection && !RETAINED_COMMANDS.has(command) && !(command === 'watch' && (args.list || args.remove))) {
+    err('FEATURE_UNAVAILABLE: AI citation collection is unavailable in this release.');
+    return 2;
+  }
   if (command === 'doctor') {
     const { doctorMain } = await import('./doctor.js');
     return doctorMain(args._.slice(1), { cwd, out, err, env });
@@ -326,10 +334,8 @@ export async function citationMain(argv = [], { cwd = process.cwd(), out = conso
     } else if (spec.engine === 'google-aio') {
       // Live observations require explicit provider configuration; offline runs use mock.
       const { createGoogleAioEngine } = await import('../src/citations/adapter.js');
-      const creds = env.DATAFORSEO_LOGIN && env.DATAFORSEO_PASSWORD
-        ? { login: env.DATAFORSEO_LOGIN, password: env.DATAFORSEO_PASSWORD }
-        : null;
-      if (!creds) { err('google-aio requires DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD; select mock for offline runs'); return 2; }
+      const creds = aioCredentials(env);
+      if (!creds) { err('google-aio requires AGENTLINKOPS_AIO_LOGIN and AGENTLINKOPS_AIO_PASSWORD; select mock for offline runs'); return 2; }
       const context = panelLocaleContext(panel, spec);
       engines.set(identity, createGoogleAioEngine({ credentials: creds, country: context.country, languageCode: context.locale.split('-')[0] }));
     } else if (spec.engine === 'duck') {

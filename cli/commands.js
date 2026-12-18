@@ -1,13 +1,16 @@
+import { z } from 'zod';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { loadConfig, ConfigError } from './config.js';
 import { cloudConnection, DEFAULT_ORIGIN } from './connection.js';
 import { createClient, CloudError } from './client.js';
-import { parseArgs } from './args.js';
+import { parseArgs, requireBareFlag } from './args.js';
 import { NUDGE } from './skill.js';
 import { CATALOG_COMMANDS, CATALOG_VERSION, CATALOG_TOOLSETS } from './catalog.js';
-import { oneLiner } from '../src/tool-views.js';
+import { campaignResponses } from '../shared/response-contract.js';
+import { oneLiner, resolveCatalogCommand as resolveName } from '../src/tool-views.js';
 import { resolveSchemaPath, listAvailablePaths } from '../shared/exec-grammar.js';
+import { commandAvailable, disabledCommandArgumentFeature, disabledCommandFeature } from '../shared/release-features.js';
 
 // DP-0036-T05: the CLI's three-level discovery over the cloud catalog — index (`tools`),
 // describe (`describe NAME`) and call (`call NAME`). `tools` and `describe` answer from the
@@ -17,8 +20,24 @@ import { resolveSchemaPath, listAvailablePaths } from '../shared/exec-grammar.js
 // supply local guidance when the server has none.
 const USAGE = 'tools [TOOLSET] [--json] [--refresh] | describe NAME [--examples] [--output-schema] [--json] [--refresh] | schema NAME [FIELD.PATH] [--json] | call NAME [--args JSON | --file FILE | --set PATH=VALUE ...] [--dry-run] [-y] [--json]';
 const NAME = /^[a-z][a-z0-9_]*$/;
+// Validate the fields the renderer consumes, independent of the credential
+// transport. Keep extension fields and nested JSON Schema keywords intact.
+const liveRow = z.looseObject({
+  name: z.string().regex(NAME), toolset: z.string().min(1), tier: z.enum(['core','deferred']),
+  description: z.string().min(1), scopes: z.array(z.string().min(1)), readOnly: z.boolean(),
+  scopeAuthorized: z.boolean().optional(), availability: z.literal('unavailable').optional(),
+  aliases: z.array(z.string().regex(NAME)).optional(),
+});
+const liveDescription = liveRow.extend({
+  inputSchema: z.looseObject({
+    required: z.array(z.string()).optional(),
+    properties: z.record(z.string(), z.looseObject({ enum: z.array(z.unknown()).optional() })).optional(),
+  }),
+  outputSchema: z.looseObject({}), examples: z.array(z.unknown()).optional(), note: z.string().optional(),
+});
 const NEXT = {
   TOOL_NOT_FOUND: 'Run `agentlinkops tools` to list commands, or `agentlinkops tools TOOLSET` for one group.',
+  FEATURE_UNAVAILABLE: 'Run `agentlinkops tools` for features available in this release.',
   INVALID_INPUT: 'Run `agentlinkops describe NAME` for the exact input schema.',
   SCHEMA_PATH_NOT_FOUND: 'Run `agentlinkops schema NAME` for the top level, or drill a listed child path.',
   INSUFFICIENT_SCOPE: 'This credential lacks a scope the command needs; request it through your connection or a new project-scoped key.',
@@ -31,16 +50,32 @@ const NEXT = {
 };
 export const explain = code => NEXT[code] ?? 'Run `agentlinkops describe NAME` and check the arguments, scopes and availability.';
 
-export const resolveName = (commands, name) => commands.find(c => c.name === name) ?? commands.find(c => c.aliases?.includes(name)) ?? null;
+export { resolveName };
+
+const accessFields = command => ({
+  ...(typeof command.scopeAuthorized === 'boolean' ? { scopeAuthorized: command.scopeAuthorized } : {}),
+  ...(command.availability === 'unavailable' ? { availability: 'unavailable' } : {}),
+});
+const accessText = c => (c.scopeAuthorized === false ? ' [insufficient scope]' : '') +
+  (c.availability === 'unavailable' ? ' [unavailable]' : '');
 
 // The index: grouped by toolset, one line per command, core and write and admission marked.
 // Both forms drop per-command summaries when the complete index would exceed its token estimate
 // (2,000 for the terminal, 6,000 for JSON); one toolset keeps them, and describe has the rest.
-export function renderIndex(commands, { toolset = null, json = false } = {}) {
+export function renderIndex(commands, { toolset = null, json = false, version = CATALOG_VERSION, refresh = false } = {}) {
+  const live = refresh ? ' --refresh' : '';
   const selected = toolset ? commands.filter(c => c.toolset === toolset) : commands;
   if (json) {
-    const index = summaries => JSON.stringify({ version:CATALOG_VERSION,count:selected.length,toolsets: toolset ? { [toolset]: CATALOG_TOOLSETS[toolset] } : CATALOG_TOOLSETS, defaults: { tier: 'deferred' }, commands: selected.map(c => ({ name: c.name, toolset: c.toolset, ...(c.tier === 'deferred' ? {} : { tier: c.tier }), readOnly: c.readOnly, ...(summaries ? { summary: oneLiner(c.description, 40) } : {}), ...(c.admissionGated ? { admission: 'gated' } : {}), ...(c.aliases?.length ? { aliases: c.aliases } : {}) })),
-      next: (summaries ? '' : 'Run `agentlinkops tools TOOLSET` for one-line summaries. ') + 'Run `agentlinkops describe NAME` for a schema, then `agentlinkops call NAME --args JSON`.' });
+    const toolsets = Object.fromEntries([...new Set(selected.map(c => c.toolset))].map(key => [key, CATALOG_TOOLSETS[key] ?? key]));
+    const index = summaries => JSON.stringify({ version, count: selected.length, toolsets, defaults: { tier: 'deferred' },
+      commands: selected.map(c => ({
+        name: c.name, toolset: c.toolset, ...(c.tier === 'deferred' ? {} : { tier: c.tier }),
+        readOnly: c.readOnly, ...accessFields(c),
+        ...(summaries ? { summary: oneLiner(c.description, 40) } : {}),
+        ...(c.admissionGated ? { admission: 'gated' } : {}),
+        ...(c.aliases?.length ? { aliases: c.aliases } : {}),
+      })),
+      next: (summaries ? '' : 'Run `agentlinkops tools TOOLSET' + live + '` for one-line summaries. ') + 'Run `agentlinkops describe NAME' + live + '` for a schema, then `agentlinkops call NAME --args JSON`.' });
     const full = index(true);
     return Math.round(full.length / 3.6) < 6000 ? full : index(false);
   }
@@ -49,28 +84,20 @@ export function renderIndex(commands, { toolset = null, json = false } = {}) {
   const lines = [];
   for (const [group, members] of [...groups].sort()) {
     lines.push(CATALOG_TOOLSETS[group] ? `${group}: ${oneLiner(CATALOG_TOOLSETS[group], 44)}` : `${group}:`);
-    for (const c of members.sort((a, b) => a.name.localeCompare(b.name))) lines.push(`  ${c.name}${c.tier === 'core' ? ' (core)' : ''}${c.readOnly ? '' : ' [write]'}${c.admissionGated ? ' [admission-gated]' : ''}  ${oneLiner(c.description, 22)}`);
+    for (const c of members.sort((a, b) => a.name.localeCompare(b.name))) lines.push(`  ${c.name}${c.tier === 'core' ? ' (core)' : ''}${c.readOnly ? '' : ' [write]'}${c.admissionGated ? ' [admission-gated]' : ''}${accessText(c)}  ${oneLiner(c.description, 22)}`);
     lines.push('');
   }
-  lines.push(`${selected.length} commands${toolset ? ` in ${toolset}` : ''}. describe NAME shows the schema; call NAME --args JSON runs it.`);
+  lines.push(`${selected.length} commands${toolset ? ` in ${toolset}` : ''}. describe NAME${live} shows the schema. call NAME --args JSON runs it.`);
   const full = lines.join('\n');
   if (Math.round(full.length / 3.6) < 2000) return full;
   return lines.map(line => line.startsWith('  ') ? line.slice(0, line.indexOf('  ', 2)) : line).join('\n');
 }
 
-// Names whose TOOL_BINDINGS admission is contactRecords. The packaged CLI copies this
-// file and cannot import src/tool-metadata.js: that module pulls hosted command services.
-export const CONTACT_RECORD_COMMANDS = new Set([
-  'save_campaign_participation', 'get_campaign_participation', 'list_campaign_participations',
-  'record_campaign_participation_outcome', 'list_campaign_participation_outcomes',
-  'save_prospect', 'list_prospects', 'get_prospect', 'update_prospect', 'set_prospect_monitoring',
-  'verify_prospect', 'record_outreach_outcome', 'list_outreach_outcomes',
-  'list_contacts', 'save_contact', 'delete_contact', 'set_link_contact',
-]);
+export const CONTACT_RECORD_COMMANDS = new Set(Object.keys(campaignResponses));
 
 function admissionNote(command) {
   if (CONTACT_RECORD_COMMANDS.has(command.name)) {
-    return 'Requires the contacts capability. While that capability is off, calls return a configuration error. When it is on, reading and saving stored campaign records does not use supplier admission. verify_prospect starts one source check and follows the check allowance.';
+    return 'Requires the contacts capability. While that capability is off, calls return a configuration error. When it is on, reading and saving stored campaign records does not use supplier admission. verify_prospect and verify_prospects use one source-check unit per newly admitted row.';
   }
   return 'Unavailable until an operator enables its supplier admission; calls return the configuration error.';
 }
@@ -82,7 +109,9 @@ export function renderDescription(command, requested, { examples = false, output
   const definition = {
     name: command.name, ...(requested !== command.name ? { requestedAs: requested, note: `${requested} is a retired name; use ${command.name}.` } : {}),
     toolset: command.toolset, tier: command.tier, readOnly: command.readOnly, scopes: command.scopes, description: command.description,
+    ...accessFields(command),
     ...(command.admissionGated ? { admission: 'gated', note: admissionNote(command) } : {}),
+    ...(command.note ? { note: command.note } : {}),
     ...(command.confirm && command.confirm !== 'none' ? { confirm: command.confirm } : {}),
     inputSchema: command.inputSchema,
     ...(outputSchema ? { outputSchema: command.outputSchema } : {}),
@@ -91,7 +120,7 @@ export function renderDescription(command, requested, { examples = false, output
     runWith: `agentlinkops call ${command.name} --args '{...}'`,
   };
   if (json) return JSON.stringify(definition, null, 2);
-  const lines = [`${command.name}  (${command.toolset}${command.tier === 'core' ? ', core' : ''}${command.readOnly ? ', read-only' : ', write'})`];
+  const lines = [`${command.name}  (${command.toolset}${command.tier === 'core' ? ', core' : ''}${command.readOnly ? ', read-only' : ', write'})${accessText(command)}`];
   if (definition.note) lines.push(`note: ${definition.note}`);
   lines.push(`scopes: ${command.scopes.join(' ')}`, '', command.description, '', 'parameters:');
   if (!Object.keys(props).length) lines.push('  (none)');
@@ -113,7 +142,8 @@ export function applySet(target, assignments) {
   for (const assignment of assignments) {
     const at = assignment.indexOf('=');
     if (at <= 0) throw new ConfigError(`--set expects PATH=VALUE, got "${assignment}"`);
-    const path = assignment.slice(0, at).split('.').filter(Boolean);
+    const path = assignment.slice(0, at).split('.');
+    if (path.some(key => !key || ['__proto__', 'prototype', 'constructor'].includes(key))) throw new ConfigError('Invalid --set path.');
     const raw = assignment.slice(at + 1);
     let value; try { value = JSON.parse(raw); } catch { value = raw; }
     let cursor = result;
@@ -126,8 +156,8 @@ export function applySet(target, assignments) {
 const errorJson = (code, message, next) => JSON.stringify({ error: { code, message, next } });
 
 export async function commandsMain(argv, { cwd = process.cwd(), env = process.env, out = console.log, err = console.error, fetchImpl = globalThis.fetch, isTTY = process.stdout.isTTY === true } = {}) {
-  const flags = new Set(argv.filter(a => a === '-y' || a === '--yes'));
   const args = parseArgs(argv.filter(a => a !== '-y' && a !== '--yes'), ['set']);
+  for (const key of ['dry-run', 'refresh', 'json', 'examples', 'output-schema']) requireBareFlag(argv, args, key);
   const [command, name] = args._;
   const json = args.json === true || !isTTY;
   const fail = (code, message) => { if (json) err(errorJson(code, message, explain(code))); else err(`${message}\n${explain(code)}`); return 2; };
@@ -147,6 +177,8 @@ export async function commandsMain(argv, { cwd = process.cwd(), env = process.en
   if (!allowed[command] || Object.keys(args).some(key => !allowed[command].includes(key)) || positionalCount || (command !== 'tools' && !NAME.test(name))) throw new ConfigError(USAGE);
   if (args.set?.length && (args.set.some(v => typeof v !== 'string') || args.args !== undefined || args.file !== undefined)) throw new ConfigError('--set cannot be combined with --args or --file');
   if (args.args !== undefined && args.file !== undefined) throw new ConfigError(USAGE);
+  const disabledFeature = command === 'call' ? disabledCommandFeature(name) : undefined;
+  if (disabledFeature && !disabledFeature.retainedCommands?.includes(name)) return fail('FEATURE_UNAVAILABLE', disabledFeature.unavailableMessage ?? 'This feature is unavailable in this release.');
 
   // Arguments are validated before any configuration or network is touched.
   let input = {};
@@ -158,10 +190,12 @@ export async function commandsMain(argv, { cwd = process.cwd(), env = process.en
       if (!input || Array.isArray(input) || typeof input !== 'object') throw new ConfigError('Command arguments must be a JSON object.');
     }
     if (args.set?.length) input = applySet(input, args.set);
+    const blockedArguments = disabledCommandArgumentFeature(name, input);
+    if (blockedArguments) return fail('FEATURE_UNAVAILABLE', blockedArguments.unavailableMessage);
   }
 
   // Catalog: bundled snapshot, or the live one when asked (needs a configured origin and key).
-  let commands = CATALOG_COMMANDS, client = null;
+  let commands = CATALOG_COMMANDS, client = null, version = CATALOG_VERSION;
   const connect = () => {
     // The hosted service unless an origin is configured; the key decides the workspace.
     const connection = cloudConnection(loadConfigSync(), env);
@@ -177,8 +211,20 @@ export async function commandsMain(argv, { cwd = process.cwd(), env = process.en
   if (args.refresh === true) {
     try {
       client = connect();
-      const live = await client.listCommands();
-      commands = live.items.map(item => ({ ...item, readOnly: item.annotations?.readOnlyHint === true, admissionGated: false }));
+      const live = command === 'describe'
+        ? { items: [await client.describeCommand(name)] }
+        : await client.listCommands({ compact: true });
+      if (!Array.isArray(live.items)) throw new CloudError('INVALID_RESPONSE', 502);
+      version = live.version ?? CATALOG_VERSION;
+      commands = live.items.map(item => {
+        const readOnly = item?.readOnly ?? item?.annotations?.readOnlyHint;
+        const row = (command === 'describe' ? liveDescription : liveRow).safeParse({ ...item, readOnly });
+        if (!row.success || (item.annotations && item.annotations.readOnlyHint !== readOnly)
+          || (command === 'describe' && row.data.name !== name && !row.data.aliases?.includes(name))) {
+          throw new CloudError('INVALID_RESPONSE', 502);
+        }
+        return row.data;
+      }).filter(item => commandAvailable(item.name));
     } catch (error) {
       if (error instanceof CloudError) return cloudFail(error, 'catalog refresh');
       throw error;
@@ -188,7 +234,7 @@ export async function commandsMain(argv, { cwd = process.cwd(), env = process.en
   if (command === 'tools') {
     const toolset = args._[1] ?? null;
     if (toolset && !commands.some(c => c.toolset === toolset)) return fail('TOOLSET_NOT_FOUND', `No toolset named ${toolset}. Toolsets: ${[...new Set(commands.map(c => c.toolset))].sort().join(', ')}.`);
-    out(renderIndex(commands, { toolset, json }));
+    out(renderIndex(commands, { toolset, json, version, refresh: args.refresh === true }));
     // DP-0037-T05: the index is the discovery moment; a person at a terminal gets one line on
     // stderr pointing at the reference. A JSON reader (an agent piping the index) gets nothing
     // extra: the stub skill already sent it to the reference, and stderr stays error objects.
@@ -222,15 +268,15 @@ export async function commandsMain(argv, { cwd = process.cwd(), env = process.en
   const found = resolveName(commands, name);
   const canonical = found?.name ?? name;
   if (args['dry-run'] === true) {
-    const plan = { dryRun: true, command: canonical, ...(canonical !== name ? { requestedAs: name } : {}), arguments: input,
+    const plan = { dryRun: true, command: name, ...(canonical !== name ? { canonical } : {}), arguments: input,
       ...(found ? { scopes: found.scopes, readOnly: found.readOnly, ...(found.confirm && found.confirm !== 'none' ? { confirm: found.confirm } : {}) } : { note: 'Not in the bundled catalog; the cloud decides.' }),
-      next: found?.readOnly === false && !flags.has('-y') && !flags.has('--yes') ? 'This command writes; run again without --dry-run (add -y to answer confirmations).' : 'Run again without --dry-run to send it.' };
+      next: found?.readOnly === false ? 'This command writes. Removing --dry-run submits it without a CLI confirmation prompt.' : 'Run again without --dry-run to send it.' };
     out(JSON.stringify(plan, null, 2));
     return 0;
   }
   try {
     client ??= connect();
-    const result = await client.callCommand(canonical, input);
+    const result = await client.callCommand(name, input);
     out(JSON.stringify(result, null, 2));
     return 0;
   } catch (error) {

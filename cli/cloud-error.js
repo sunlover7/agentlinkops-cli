@@ -19,3 +19,10 @@ export class CloudError extends Error {
     this.exitCode = 2;
   }
 }
+
+export const retryAfterMs = (value, now) => {
+  if (value == null || value === '') return null;
+  if (/^\d+$/u.test(value.trim())) return Number(value.trim()) * 1000;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
+};

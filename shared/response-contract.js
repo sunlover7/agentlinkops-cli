@@ -1,10 +1,11 @@
-import {onboardingResponse} from './onboarding.js';
+import {onboardingResponse,siteMonitoringStatus} from './onboarding.js';
 import {internalLinkPreviewOutput,internalLinkSnapshotOutput,internalLinkListOutput,internalLinkQueryOutput} from './internal-links-contract.js';
 import {profileHistoryOutput,profileHistoryRecordsOutput} from './analytics-history-contract.js';
 import {classificationMetadataResponse,classificationMetadataWriteResponse,classificationMetadataOccurrenceResponse,classificationResponse,classificationHistoryResponse,classificationQuoteResponse,classificationJobResponse} from './classification-contract.js';
 import {chronologyResponse,assuranceResponse} from './monitoring-read-contract.js';
 import {lifecycleOutput} from './lifecycle-contract.js';
 import {contactResponses} from './contact-record-contract.js';
+import {participationResponses} from './campaign-participation-contract.js';
 import {prospectResponses} from './campaign-prospect-contract.js';
 import {campaignOutcomeResponses} from './campaign-outcome-contract.js';
 import {searchConnectionsResponse,searchRowsResponse,searchSyncResponse,searchPropertiesResponse,searchStartResponse,searchConnection,searchImportResponse} from './search-connection-contract.js';
@@ -54,11 +55,16 @@ export const candidateMonitoringResponse=z.looseObject({
   local_reference:z.string().nullable(),replayed:z.boolean(),recurring_monitoring_created:z.boolean(),
   enrollment_outcome:z.enum(['created','already_monitored']).optional(),
 });
+// The registry, both CLI transports and documented responses use the same campaign contracts.
+// Discovery permissions are still enforced by the server, independently of response validation.
+export const campaignResponses = Object.freeze({
+  ...contactResponses, ...prospectResponses, ...campaignOutcomeResponses, ...participationResponses,
+});
+
 /** Network boundary shared by the console and command adapters. Unknown fields survive evolution. */
 export function restResponseContract(path,method='GET') {
-  const contactCommand=path.split('?')[0].match(/^\/v1\/commands\/([^/]+)$/)?.[1];
-  const campaignResponse=prospectResponses[contactCommand]??campaignOutcomeResponses[contactCommand]??contactResponses[contactCommand];
-  if(method==='POST'&&campaignResponse)return campaignResponse;
+  const command=path.split('?')[0].match(/^\/v1\/commands\/([^/]+)$/)?.[1];
+  if(method==='POST' && Object.hasOwn(campaignResponses,command))return campaignResponses[command];
   if(/^\/v1\/projects\/[^/]+\/classification-metadata(?:\/(definitions|settings|occurrences))?(?:\?|$)/.test(path))return method==='GET'?(path.split('?')[0].endsWith('/occurrences')?classificationMetadataOccurrenceResponse:classificationMetadataResponse):classificationMetadataWriteResponse;
   if(/^\/v1\/watches\/[^/]+\/classification\/history(?:\?|$)/.test(path))return classificationHistoryResponse;
   if(/^\/v1\/watches\/[^/]+\/classification\/quote(?:\?|$)/.test(path))return classificationQuoteResponse;
@@ -66,6 +72,7 @@ export function restResponseContract(path,method='GET') {
   if(/^\/v1\/watches\/[^/]+\/classification(?:\/prepare)?(?:\?|$)/.test(path))return classificationResponse;
   const pathname=path.split('?')[0];
   if(pathname==='/v1/onboarding')return onboardingResponse;
+  if(pathname==='/v1/site-monitoring')return siteMonitoringStatus;
   if(pathname==='/v1/internal-links/preview'&&method==='POST')return internalLinkPreviewOutput;
   if(pathname==='/v1/internal-links/snapshots')return method==='GET'?internalLinkListOutput:internalLinkSnapshotOutput;
   if(/^\/v1\/internal-links\/snapshots\/[^/]+\/query$/.test(pathname))return internalLinkQueryOutput;

@@ -229,7 +229,7 @@ test('safe reads retry at most three times while authentication failure never re
 });
 
 test('safe read throttling respects Retry-After without shortening a wait beyond five seconds', async () => {
-  for (const retryAfter of ['2', new Date(now + 3000).toUTCString(), '6']) {
+  for (const retryAfter of ['2', new Date(now + 3000).toUTCString(), new Date(now - 3000).toUTCString(), '6']) {
     const waits = [], failure = new CloudError('RATE_LIMITED', 429, null, 'Wait before retrying.', null,
       { retryAfter, requestId: 'req_throttled' });
     const f = fixture({ handler: () => { throw failure; }, sleepImpl: async ms => waits.push(ms) });
@@ -238,7 +238,7 @@ test('safe read throttling respects Retry-After without shortening a wait beyond
       assert.equal(error.requestId, 'req_throttled'); return true;
     });
     assert.equal(f.calls.length, retryAfter === '6' ? 1 : 3);
-    assert.deepEqual(waits, retryAfter === '2' ? [2000, 2000] : retryAfter === '6' ? [] : [3000, 3000]);
+    assert.deepEqual(waits, retryAfter === '2' ? [2000, 2000] : retryAfter === '6' ? [] : Date.parse(retryAfter) < now ? [0, 0] : [3000, 3000]);
   }
 });
 
@@ -368,7 +368,9 @@ test('real SDK Streamable HTTP initializes, lists and calls tools using canonica
       return new Response(response.body, { status: response.status, headers: response.headers });
     } });
   assert.equal((await client.getWorkspace()).transport, 'real-sdk');
-  assert.equal((await client.listCommands()).items[0].name, 'get_workspace');
+  const live = await client.listCommands();
+  assert.equal(live.items[0].name, 'get_workspace');
+  assert.equal(live.version, '1.0.0', 'use the SDK handshake, even when the installed pack differs');
   assert.equal((await client.describeCommand('get_workspace')).name, 'get_workspace');
   assert.ok(requests.some(r => r.body.method === 'initialize'));
   assert.ok(requests.some(r => r.body.method === 'tools/list' && r.path === '/mcp/all'));
@@ -503,4 +505,66 @@ test('real SDK catalog enforces facade page and item bounds before another page 
     }
     assert.equal(f.listed().length, 1);
   });
+});
+
+test('OAuth preserves retired names and the canonical command format without replaying invalid campaign responses', async () => {
+  const f = fixture();
+  for (const [name, args] of Object.entries({
+    get_link_history: {watchId:'w'}, get_target_history:{targetId:'t'}, list_link_events:{}, list_target_events:{},
+    get_target_job:{jobId:'j'}, get_link_evidence:{observationId:'o'}, get_target_evidence:{observationId:'o'},
+    request_link_check:{watchId:'w',idempotencyKey:'key'},request_target_check:{targetId:'t',idempotencyKey:'key'},
+  })) {
+    await f.client.callCommand(name, args);
+    const shaped = name.endsWith('_events') || name.endsWith('_history');
+    assert.deepEqual(f.calls.at(-1), {name, arguments:shaped ? {format:'detailed', ...args} : args});
+  }
+  await f.client.callCommand('list_target_events', {format:'concise'});
+  assert.equal(f.calls.at(-1).arguments.format, 'concise');
+  await assert.rejects(f.client.callCommand('save_prospect', {projectId:'p', externalRef:'row', revision:0, targetUrl:'https://example.org/'}), {code:'INVALID_RESPONSE'});
+  assert.equal(f.calls.filter(call => call.name === 'save_prospect').length, 1);
+  const bad = fixture({handler:() => reply({tools:[], unknown:['unknown_name']})});
+  await assert.rejects(bad.client.describeCommand('unknown_name'), {code:'TOOL_NOT_FOUND'});
+  await assert.rejects(f.client.describeCommand('get_project'), {code:'INVALID_RESPONSE'});
+});
+
+test('a live catalog cannot splice two server versions across MCP views', async () => {
+  let described = false;
+  const f = fixture({ createSdkClient: async ({url}) => ({
+    getServerVersion: () => ({version: String(url).endsWith('/all') ? '0.6.25' : '0.6.26'}),
+    async listTools() { return {tools:[definition]}; },
+    async callTool() { described = true; return reply({tools:[definition]}); },
+    async close() {},
+  }) });
+  await assert.rejects(f.client.listCommands(), {code:'INVALID_RESPONSE', status:502});
+  assert.equal(described,false);
+});
+
+test('compact OAuth refresh gets scope and availability without description batches, and rejects mixed listings', async () => {
+  const row = {name: definition.name, tier:'core', toolset:'workspace', scopes:['projects:read'],
+    scopeAuthorized:false, aliases:[], readOnly:true, summary:'Workspace.', availability:'unavailable'};
+  const item = data => ({...definition, _meta:{'agentlinkops/command': data}});
+  let tools = [item(row)], opened = 0;
+  const f = fixture({createSdkClient: async () => {
+    opened++;
+    return {async listTools(args) {
+      assert.deepEqual(args, {cursor:'', _meta:{'agentlinkops/compact':true}});
+      return {tools};
+    }, getServerVersion: () => ({version:'1.2.3'}), async close() {}};
+  }});
+  assert.deepEqual(await f.client.listCommands({compact:true}), {version:'1.2.3', items:[{...row,description:row.summary}]});
+  assert.equal(opened,1);
+  for (tools of [[item(row),definition],[item(row),item(row)],...[{name:'other'},{readOnly:false},{scopeAuthorized:null},{tier:'bad'},{scopes:null},{availability:'active'}].map(change=>[item({...row,...change})])]) {
+    await assert.rejects(f.client.listCommands({compact:true}),{code:'INVALID_RESPONSE',status:502});
+  }
+});
+
+test('compact refresh on a legacy server requests input descriptions only', async () => {
+  const f = fixture({createSdkClient: async () => ({
+    async listTools() {return {tools:[definition]};},
+    async callTool({arguments:args}) {
+      assert.equal(args.include,'input');
+      return reply({tools:[{...definition,availability:'unavailable'}]});
+    }, async close() {},
+  })});
+  assert.equal((await f.client.listCommands({compact:true})).items[0].availability,'unavailable');
 });

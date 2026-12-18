@@ -7,16 +7,23 @@
 // - fetch to anything other than a loopback host fails as a network error before any request.
 // Production never imports this file.
 import { createRequire, syncBuiltinESMExports } from 'node:module';
+import { promisify } from 'node:util';
 
 const require = createRequire(import.meta.url);
 const childProcess = require('node:child_process');
 const KEYCHAIN = '/usr/bin/security';
 const noItem = ['-e', 'process.exit(44)'];
+const fixtureArgs = args => args[0] === KEYCHAIN ? [process.execPath, noItem, ...args.slice(2)] : args;
 for (const name of ['execFile', 'execFileSync']) {
   const original = childProcess[name];
-  childProcess[name] = (...call) => call[0] === KEYCHAIN
-    ? original.call(childProcess, process.execPath, noItem, ...call.slice(2))
-    : original.apply(childProcess, call);
+  const wrapped = (...args) => original.apply(childProcess, fixtureArgs(args));
+  const promiseVersion = original[promisify.custom];
+  if (promiseVersion) {
+    Object.defineProperty(wrapped, promisify.custom, {
+      value: (...args) => promiseVersion(...fixtureArgs(args)),
+    });
+  }
+  childProcess[name] = wrapped;
 }
 syncBuiltinESMExports();
 

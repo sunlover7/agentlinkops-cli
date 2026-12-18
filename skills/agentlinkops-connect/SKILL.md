@@ -4,6 +4,8 @@ description: How to use AgentLinkOps correctly through its MCP tools, the agentl
 allowed-tools: Read Bash(agentlinkops skill *) Bash(agentlinkops check *) Bash(agentlinkops setup --plan *) Bash(agentlinkops tools *) Bash(agentlinkops describe *) Bash(agentlinkops call *) Bash(agentlinkops agent *) Bash(agentlinkops doctor *)
 ---
 
+For a campaign or publisher pitch, use the Campaigns skill or [campaign quickstart](https://docs.agentlinkops.com/quickstart). Link checking needs no outreach setup.
+
 For project selection or a supplied placement, read [the placement workflows](references/placement-workflows.md). They preserve project choice, one-time versus recurring checks, allowance and initial-job readback.
 
 # Connect to AgentLinkOps
@@ -18,7 +20,7 @@ AgentLinkOps stores verified backlink observations, monitoring history and evide
 
 Inspect `npx -y agentlinkops agent setup --help` for the installed version before selecting payloads. CLI 0.6.10 installs the connection skill and its reference by default, with MCP setup for detected clients. Select optional guidance explicitly. CLI 0.6.9 and earlier can install the complete pack. Native-client acceptance remains separate from package checks. Setup stores no credential.
 
-For a chosen hosted task, sign in through the client's OAuth flow. If the CLI is not installed, connect the client to `https://app.agentlinkops.com/mcp` by hand. For a fresh connection through the configured Clerk consent page, review the request and choose **Allow** once. Your sole workspace or valid remembered workspace is selected automatically; otherwise choose a workspace. Use **Advanced access** only to choose read-only access or specific websites. Current role, token scopes and project limits still apply. Saved restrictions stay in place; reconnecting cannot restore revoked access or widen those restrictions.
+For a chosen hosted task, sign in through the client's OAuth flow. If the CLI is not installed, connect the client to `https://app.agentlinkops.com/mcp` by hand. For a fresh connection through the configured Clerk consent page, review the request and choose **Allow** once. Your sole workspace or valid remembered workspace is selected automatically; otherwise choose a workspace. Use **Limit access** only to choose read-only access or specific websites. Current role, token scopes and project limits still apply. Saved restrictions stay in place; reconnecting cannot restore revoked access or widen those restrictions.
 
 Follow returned approval or workspace-selection errors when an older or unsupported flow needs separate review in Agent access. API credentials and other authentication paths retain their own grant requirements. Connecting buys no plan, raises no spending limit and connects no mailbox. Sending and spending need separate authority. `agentlinkops agent status` shows what is configured.
 
@@ -39,9 +41,11 @@ This fetches the source page and returns an accountless observation. It needs no
 
 ## Hosted example (after reading the reference)
 
+On grouped connections, first use `get_records` with `get_connection`. Use `discover_operations` to inspect each command and follow the returned tool name. Use `manage_records` to propose a change and let the person answer the form. Never switch connections to bypass review. On `/mcp`, use `exec`.
+
 1. `get_workspace` with `{}`: limits, usage and membership.
 2. `list_projects` with `{"limit": 20}`: the websites this credential can see. Take ids from this answer.
-3. The task: `monitor_link`, `list_events`, `get_history` or whatever the person asked for, with `describe` first for any write.
+3. The task: `monitor_link`, `list_events`, `get_history` or whatever the person asked for, after inspecting its schema and checking authorization.
 
 On the CLI the same three verbs are `agentlinkops tools [TOOLSET]`, `agentlinkops describe NAME` and `agentlinkops call NAME --args JSON`; over HTTP, `GET /v1/commands`, `GET /v1/commands/{name}` and `POST /v1/commands/{name}`.
 
@@ -49,7 +53,7 @@ On the CLI the same three verbs are `agentlinkops tools [TOOLSET]`, `agentlinkop
 
 - Never ask for a password, token or one-time code in conversation; sign-in is the client's OAuth flow.
 - Unknown is not absent. A blocked, timed-out or incomplete fetch names its reason and never proves a link was removed.
-- Take every id from a response; `describe` before a write; never invent a command name or an argument.
+- Take every id from a response; inspect the schema before a write; never invent a command name or an argument.
 - `monitor_link` creates metered recurring checks; it is never a connection test. `get_workspace` is.
 - AgentLinkOps does not send outreach and does not browse sites for you; campaign strategy, outreach and the CRM stay in the person's own tools and records (`agentlinkops-campaigns`, `agentlinkops-crm`).
 
