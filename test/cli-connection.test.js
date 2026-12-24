@@ -46,7 +46,7 @@ test('credential aliases agree or fail explicitly without exposing their values'
 test('missing key gives customer setup instructions without network or local changes', async t => {
   const f = await setup(t), output = [];
   const code = await connectMain(args, { cwd: f.cwd, env: {}, out: line => output.push(line), fetchImpl: () => assert.fail('no key must not fetch') });
-  assert.equal(code, 2); assert.match(output.join('\n'), /Agent page.*Create API key.*npx -y agentlinkops connect/);
+  assert.equal(code, 2); assert.match(output.join('\n'), /AI tools and API keys.*Create API key.*npx -y agentlinkops connect/);
   assert.match(output.join('\n'), /MCP clients manage their own credentials/);
   assert.deepEqual(await f.snapshot(), f.before);
 });
@@ -200,7 +200,7 @@ test('connect with no IDs asks for a key once, saves it outside the folder and n
 test('a pasted value that is not an API key is refused before any request, and nothing is saved', async t => {
   const cwd = await emptyFolder(t), store = memoryKeyStore();
   await assert.rejects(connectMain({}, { cwd, env: {}, out: () => {}, keyStore: store, ask: async () => 'eyJhbGciOiJSUzI1NiJ9.e30.signature',
-    fetchImpl: () => assert.fail('a refused key must not be sent') }), { name: 'ConfigError', message: /not an AgentLinkOps API key/ });
+    fetchImpl: () => assert.fail('a refused key must not be sent') }), { name: 'ConfigError', message: /not an AgentLinkOps API key.*Integrations.*agentlinkops connect.*only when prompted/ });
   assert.deepEqual(store.writes, []);
   const skipped = [];
   assert.equal(await connectMain({}, { cwd, env: {}, out: line => skipped.push(line), keyStore: store, ask: async () => '', fetchImpl: () => assert.fail('no key, no request') }), 2);

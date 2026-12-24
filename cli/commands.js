@@ -43,7 +43,7 @@ const NEXT = {
   INSUFFICIENT_SCOPE: 'This credential lacks a scope the command needs; request it through your connection or a new project-scoped key.',
   NO_CLOUD_ORIGIN: 'Run `agentlinkops connect` or set AGENTLINKOPS_API_URL.',
   INVALID_CLOUD_ORIGIN: 'Cloud commands need an HTTPS origin without a path, for example https://app.agentlinkops.com.',
-  NO_TOKEN: 'Run `npx -y agentlinkops connect` once in a terminal and paste an API key from the Agent page; scripts can set AGENTLINKOPS_API_KEY instead.',
+  NO_TOKEN: 'Run `npx -y agentlinkops connect` once in a terminal and paste an API key from Settings → Integrations → AI tools and API keys. Scripts can set AGENTLINKOPS_API_KEY instead.',
   PROVIDER_NOT_CONFIGURED: 'An operator must enable this supplier admission; retrying does not change it.',
   OWNED_DISCOVERY_NOT_CONFIGURED: 'An operator must configure owned discovery; retrying does not change it.',
   IDEMPOTENCY_CONFLICT: 'Reuse an idempotency key only with identical arguments; choose a new key for a new request.',
@@ -96,6 +96,8 @@ export function renderIndex(commands, { toolset = null, json = false, version = 
 export const CONTACT_RECORD_COMMANDS = new Set(Object.keys(campaignResponses));
 
 function admissionNote(command) {
+  if (['get_article_reviews', 'manage_article_review'].includes(command.name))
+    return 'Requires contacts and connected article reviews for this website. Uses no supplier credits.';
   if (CONTACT_RECORD_COMMANDS.has(command.name)) {
     return 'Requires the contacts capability. While that capability is off, calls return a configuration error. When it is on, reading and saving stored campaign records does not use supplier admission. verify_prospect and verify_prospects use one source-check unit per newly admitted row.';
   }

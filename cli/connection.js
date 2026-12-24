@@ -50,7 +50,7 @@ export function cloudConnection(config, env = process.env) {
 }
 
 export function keySetup(origin) {
-  return `Create an API key on the Agent page (${origin}/#/access, Create API key), then run \`npx -y agentlinkops connect\` in a terminal and paste it when asked; the CLI keeps it outside your repository. Scripts and CI can supply it through AGENTLINKOPS_API_KEY instead. Ledger sync needs the scopes ${SYNC_SCOPES.join(', ')}. For CLI OAuth on Linux, use connect --oauth with an existing public client; credentials stay in the user-owned POSIX-mode store. On other platforms, use OAuth in your MCP client. MCP clients manage their own credentials.`;
+  return `Open Settings → Integrations → AI tools and API keys (${origin}/#/access). Choose Create API key. Run \`npx -y agentlinkops connect\` in a terminal and paste the key when asked. The CLI keeps it outside your repository. Scripts and CI can supply it through AGENTLINKOPS_API_KEY instead. Ledger sync needs the scopes ${SYNC_SCOPES.join(', ')}. For CLI OAuth on Linux, use connect --oauth with an existing public client; credentials stay in the user-owned POSIX-mode store. On other platforms, use OAuth in your MCP client. MCP clients manage their own credentials.`;
 }
 
 const pastePrompt = origin => `Paste an API key from ${origin}/#/access (Create API key), or press Enter to cancel: `;
@@ -70,7 +70,7 @@ export async function connectKey({ origin, token = null, stored = false, ask = n
       pasted = true;
     }
     if (!API_KEY_PATTERN.test(token))
-      throw new ConfigError(pasted ? 'That is not an AgentLinkOps API key (keys start with lt_). Create one on the Agent page and paste all of it.' : 'Supply a complete API key through AGENTLINKOPS_API_KEY.');
+      throw new ConfigError(pasted ? 'That is not an AgentLinkOps API key (keys start with lt_). Create one in Settings → Integrations → AI tools and API keys. Run `npx -y agentlinkops connect` again and paste the complete key only when prompted.' : 'Supply a complete API key through AGENTLINKOPS_API_KEY.');
     try { account = await clientFactory({ origin, token, fetchImpl }).getWorkspace(); break; }
     catch (error) {
       if (!(stored && !pasted && ask && error?.status === 401)) throw error;

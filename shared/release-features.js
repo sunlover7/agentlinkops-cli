@@ -1,6 +1,13 @@
 // One source-controlled availability decision for the runtime and every published surface.
 // Re-enabling requires a coordinated qualified release; env/request values cannot override it.
 export const RELEASE_FEATURES = Object.freeze({
+  placement_reviews: Object.freeze({
+    enabled: false,
+    unavailableMessage: 'Placement reviews are unavailable in this release.',
+    toolsets: Object.freeze([]),
+    commands: Object.freeze(['get_placement_reviews','manage_placement_review']),
+    appRoutes: Object.freeze([]), marketingRoutes: Object.freeze([]), docsRoutes: Object.freeze([]),
+  }),
   internalLinkAnalysis: Object.freeze({
     enabled: false,
     unavailableMessage: 'Internal link analysis is unavailable in this release.',

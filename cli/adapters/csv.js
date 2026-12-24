@@ -50,16 +50,13 @@ export function parseCsv(text, { delimiter = ',', rowNumbers } = {}) {
 /** Normalised for matching: case, punctuation and spacing are not information here. */
 export const normalizeHeader = name => String(name).toLowerCase().replace(/[\s_\-.()/]+/gu, '').trim();
 
-/**
- * Header row plus objects keyed by the ORIGINAL header, so an unmapped column keeps the name
- * the customer's tool gave it.
- */
-export function readTable(text, options = {}) {
+/** Keep cells positional until the caller has selected a delimiter. */
+export function inspectTable(text, options = {}) {
   const rowNumbers = [];
   const rows = parseCsv(text, { ...options, rowNumbers });
   if (!rows.length) throw new CsvError('the file is empty', 1);
   const header = rows[0].map(cell => cell.trim());
-  if (!header.some(Boolean)) throw new CsvError('the first row is blank, so there are no column names', 1);
+  if (!header.some(Boolean)) throw new CsvError('the first row is blank, so there are no column names', rowNumbers[0]);
   const records = [];
   rows.slice(1).forEach((cells, index) => {
     // A short or long row is a REPORT, not a silent pad or truncate: it usually means the file
@@ -69,7 +66,36 @@ export function readTable(text, options = {}) {
       return;
     }
     if (!cells.some(Boolean)) return;
-    records.push({ line: rowNumbers[index + 1], values: Object.fromEntries(header.map((name, position) => [name, cells[position] ?? ''])) });
+    records.push({ line: rowNumbers[index + 1], cells });
   });
-  return { header, records };
+  return { header, headerLine: rowNumbers[0], records };
+}
+
+/**
+ * Validate before assigning any value to a name. Preserve each supplier's original spelling.
+ * @param {ReturnType<typeof inspectTable>} table
+ * @param {{exactHeaders?: boolean}} [options]
+ * @returns {{header: string[], records: Array<{line: number, values?: Record<string, string>, error?: string}>}}
+ */
+export function namedTable({ header, headerLine, records }, { exactHeaders = false } = {}) {
+  const positions = new Map();
+  const columns = [];
+  for (const [i, name] of header.entries()) {
+    // Unnamed spreadsheet spacers have no mapping and supply no metrics.
+    if (!name && !exactHeaders) continue;
+    const key = exactHeaders ? name : normalizeHeader(name);
+    if (positions.has(key)) {
+      const first = positions.get(key);
+      throw new CsvError(`Columns ${first} and ${i + 1} have matching headings. Use a corrected export with distinct headings.`, headerLine);
+    }
+    positions.set(key, i + 1);
+    columns.push({ name, i });
+  }
+  return { header, records: records.map(row => row.error ? row : {
+    line: row.line, values: Object.fromEntries(columns.map(({ name, i }) => [name, row.cells[i]])),
+  }) };
+}
+
+export function readTable(text, options = {}) {
+  return namedTable(inspectTable(text, options));
 }

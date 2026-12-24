@@ -193,7 +193,7 @@ test('MCP-only cloud metadata fails CLI connection diagnostics without making re
     // The token line reports the variable the person actually set; every taught line names only the one.
     const taught = text.split('\n').filter(line => !/^\w+\s+token\s+—/u.test(line)).join('\n');
     assert.doesNotMatch(taught, /AGENTLINKOPS_TOKEN|LINKTRAIL_/u);
-    assert.match(text, /`npx -y agentlinkops connect` and paste an API key from the Agent page \(scripts can set AGENTLINKOPS_API_KEY instead\) to verify the workspace and project/u);
+    assert.match(text, /`npx -y agentlinkops connect` and paste an API key from Settings → Integrations → AI tools and API keys \(scripts can set AGENTLINKOPS_API_KEY instead\) to verify the workspace and project/u);
     assert.match(text, /MCP clients keep their own OAuth credentials/u);
     assert.match(text, /skip\s+cloud\s+—\s+CLI API origin is missing; MCP access is separate/u);
     assert.doesNotMatch(text, /local-only repository|all checks passed/u);

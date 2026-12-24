@@ -113,6 +113,38 @@ test("detection reads each client's marker paths and --client forces one", async
   );
 });
 
+test("preview and install target only Codex when Claude Code is also detected", async (t) => {
+  const { home, cwd, pack } = await fixture(t);
+  await mkdir(join(home, ".claude"));
+  await mkdir(join(home, ".codex"));
+  const claude = join(cwd, ".mcp.json");
+  const codex = join(home, ".codex", "config.toml");
+  const receipt = join(cwd, ".agentlinkops", "agent-setup.json");
+  const untouched = '{"mcpServers":{}}\n';
+  await writeFile(claude, untouched);
+  assert.deepEqual((await detectClients(home)).map((client) => client.id), ["claude-code", "codex"]);
+
+  const args = ["agent", "setup", "--client", "codex"];
+  const options = { home, cwd, packDir: pack, minimal: true };
+  const preview = await run([...args, "--dry-run"], options);
+  assert.equal(preview.code, 0, preview.err);
+  assert.deepEqual(preview.json.clients.map((client) => client.id), ["codex"]);
+  assert.equal(await readFile(claude, "utf8"), untouched);
+  for (const file of [codex, receipt, join(cwd, ".claude"), join(cwd, ".agents")])
+    await assert.rejects(stat(file), { code: "ENOENT" });
+
+  const applied = await run(args, options);
+  assert.equal(applied.code, 0, applied.err);
+  assert.deepEqual(applied.json.clients.map((client) => client.id), ["codex"]);
+  assert.equal(applied.json.clients[0].mcp.action, "written");
+  assert.match(await readFile(codex, "utf8"), /\[mcp_servers\.agentlinkops\]/);
+  assert.equal(await readFile(claude, "utf8"), untouched);
+  await assert.rejects(stat(join(cwd, ".claude")), { code: "ENOENT" });
+  const saved = JSON.parse(await readFile(receipt, "utf8"));
+  assert.deepEqual(saved.clients, ["codex"]);
+  assert.deepEqual(Object.keys(saved.mcp), [codex]);
+});
+
 test("setup installs skills and MCP entries per client, records a receipt, and is idempotent", async (t) => {
   const { home, cwd, pack } = await fixture(t);
   for (const dir of [".claude", ".codex", ".cursor", ".gemini", ".hermes"])
@@ -1299,12 +1331,12 @@ test('actual bundled optional skills route recipe installation explicitly withou
     const result = await run(['agent', 'setup', '--client', 'claude-code', '--skill', id], { ...f, packDir: realPack, minimal: true });
     assert.equal(result.code, 0, result.err || result.out);
     const instruction = await readFile(join(f.cwd, '.claude/skills', id, 'SKILL.md'), 'utf8');
-    assert.ok(instruction.includes(`agentlinkops agent setup --recipe ${recipe}`));
+    assert.ok(instruction.includes(`agentlinkops agent setup --client CLIENT --recipe ${recipe}`));
     assert.ok(instruction.includes('Recipes are optional.'));
     await absent(join(f.cwd, '.claude/references/recipes', `${recipe}.md`));
     assert.deepEqual(result.json.selection.recipes, []);
     if (id === 'agentlinkops-campaigns') {
-      assert.ok(instruction.includes('agentlinkops agent setup --skill agentlinkops-discovery'));
+      assert.ok(instruction.includes('agentlinkops agent setup --client CLIENT --skill agentlinkops-discovery'));
       assert.ok(instruction.includes('Supplied candidates do not require that optional skill.'));
       await absent(join(f.cwd, '.claude/skills/agentlinkops-discovery'));
     }
@@ -1446,7 +1478,7 @@ test('maintained assets and campaigns keep customer processes and records while 
   assert.match(asset, /customer's chosen source, editorial and review process/u);
   assert.match(asset, /an unrun pass is not a completed review/u);
   assert.match(asset, /A draft, green build or copied command does not prove publication/u);
-  assert.match(asset, /select it separately with `agentlinkops agent setup --recipe qualified-campaign-handoff` before reading it/u);
+  assert.match(asset, /select it separately with `agentlinkops agent setup --client CLIENT --recipe qualified-campaign-handoff` before reading it/u);
   await absent(recipePath('qualified-campaign-handoff'));
   for (const id of optionalWritingStages) await absent(join(f.cwd, '.claude', 'skills', id, 'SKILL.md'));
 
@@ -1555,7 +1587,7 @@ test("setup names the sign-in and approval steps and offers the CLI only on a te
   assert.equal(first.code, 0, first.err || first.out);
   assert.deepEqual(first.json.next.slice(0, 2), [
     "Claude Code: open it in this folder, run /mcp, select agentlinkops and choose Authenticate.",
-    `If the client returns AGENT_APPROVAL_REQUIRED, review its request on the Agent page at ${DEFAULT_ORIGIN}/#/access.`,
+    `If the client returns AGENT_APPROVAL_REQUIRED, review its request in Settings → Integrations → AI tools and API keys at ${DEFAULT_ORIGIN}/#/access.`,
   ]);
   assert.ok(first.json.next.includes(`To use the agentlinkops CLI too, run \`npx -y agentlinkops connect\` in a terminal and paste an API key from ${DEFAULT_ORIGIN}/#/access.`));
   const keyed = await run(["agent", "setup", "--client", "claude-code"], { cwd, home, packDir: pack, env: { AGENTLINKOPS_API_KEY: `lt_${"ab".repeat(32)}` } });

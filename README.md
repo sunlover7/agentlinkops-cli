@@ -1,7 +1,7 @@
 # agentlinkops
 
 <!-- generated:customer-catalog begin -->
-Pack version 0.6.27. 156 commands in 14 toolsets.
+Pack version 0.6.28. 158 commands in 14 toolsets.
 <!-- generated:customer-catalog end -->
 
 A backlink ledger that lives in your repository. `agentlinkops check` fetches a source page,
@@ -21,13 +21,20 @@ the installed version's help before selecting guidance.
 
 1. **Inspect setup and choose guidance.** CLI 0.6.10 installs the connection skill
    and its reference by default, with MCP setup for detected clients. Select optional
-   guidance explicitly. Setup stores no credential and reports changes. CLI 0.6.9
+   guidance explicitly. Installing skills and MCP stores no credentials. If setup
+   then offers to save a key for the CLI, press Enter to skip. CLI 0.6.9
    and earlier can install the complete pack. Native-client acceptance remains
    separate from package checks.
 
+   This example uses Claude Code. For another client, replace `claude-code` with
+   `codex`, `cursor`, `gemini-cli` or `hermes`. Check the preview before running
+   the last command. Omitting
+   `--client` targets every detected client.
+
    ```sh
-   npx -y agentlinkops --help
-   npx -y agentlinkops agent setup
+   npx -y agentlinkops agent setup --help
+   npx -y agentlinkops agent setup --client claude-code --dry-run
+   npx -y agentlinkops agent setup --client claude-code
    ```
 
    With the `skills` CLI instead: `npx -y skills add https://agentlinkops.com`, then add
@@ -165,7 +172,7 @@ Local commands need no account. Sync pushes expectations and pulls events and ev
 references into the mirror. It never writes into `links.jsonl`.
 
 ```sh
-export AGENTLINKOPS_API_KEY=...   # from Agent > Create API key in the hosted workspace
+export AGENTLINKOPS_API_KEY=...   # from Settings > Integrations > AI tools and API keys > Create API key in the hosted workspace
 agentlinkops connect --workspace WORKSPACE_ID --project-id PROJECT_ID --origin https://app.agentlinkops.com
 agentlinkops sync --dry-run
 agentlinkops sync

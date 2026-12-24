@@ -1357,7 +1357,7 @@ export async function agentMain(
       report.next.push(c.id === "claude-code"
         ? `Claude Code: open it${scope === "project" ? " in this folder" : ""}, run /mcp, select ${SERVER_NAME} and choose Authenticate.`
         : `${c.name}: sign in when it first connects to ${SERVER_NAME}; the client opens the sign-in page.`);
-    report.next.push(`If the client returns AGENT_APPROVAL_REQUIRED, review its request on the Agent page at ${origin}/#/access.`);
+    report.next.push(`If the client returns AGENT_APPROVAL_REQUIRED, review its request in Settings → Integrations → AI tools and API keys at ${origin}/#/access.`);
   }
   const offerCli = connects && !json && !report.dryRun && !blocked && typeof connectCli === "function";
   if (connects) report.next.push(
@@ -1393,7 +1393,7 @@ function renderStatus(report) {
   lines.push(
     report.receipt
       ? `receipt: ${report.receipt.files} files installed at ${report.receipt.installedAt}`
-      : "receipt: none (run agentlinkops agent setup)",
+      : "No installation receipt. Check access in your agent.",
   );
   return lines.join("\n");
 }

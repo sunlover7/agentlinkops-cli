@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "skill": "agentlinkops-discovery",
   "pack": "product",
-  "contractSha256": "db9b67d12d5cacb9b9889d0d30b08bd0289e986f1a7499892bdb3adc27a3b1ea",
+  "contractSha256": "c9eac4fd6708d15702f529564471acc835ac1d89b1606a55b27788bb25063a25",
   "sourceManifest": [
     {
       "path": "references/cli.md",
-      "sha256": "eae7a48e244f8e43d0356469bb9de5c34bdc1a7b7738c7da83f958aa1fbba8a0"
+      "sha256": "f6acea828ee4cc9826c45d3493adc0fda2fab51d53d7bd4d93638cf715b5dd4f"
     },
     {
       "path": "references/disavow.md",
@@ -14,7 +14,7 @@
     },
     {
       "path": "references/discovery-handoff.md",
-      "sha256": "2c8df880d8f3e4e8dd471e8923c17b30b44c9d8b903c44ae5c2677e7d9ea8557"
+      "sha256": "9002e42f638c60a3a4dced5460a5609cdd2d588ecdb9d4c152306ab8811c1ce8"
     },
     {
       "path": "references/reports.md",
@@ -68,7 +68,7 @@
     },
     {
       "path": "references/portable/references/cli.md",
-      "sha256": "74f74491f783a509fbd91ea4e575e1956b57da6be020f6c5c3356d44adeebe62"
+      "sha256": "167f90a47b324647e44383ed3bfaa5147bdde82d98805dfce75721f94c7f9377"
     },
     {
       "path": "references/portable/references/disavow.md",
@@ -76,7 +76,7 @@
     },
     {
       "path": "references/portable/references/discovery-handoff.md",
-      "sha256": "2c8df880d8f3e4e8dd471e8923c17b30b44c9d8b903c44ae5c2677e7d9ea8557"
+      "sha256": "9002e42f638c60a3a4dced5460a5609cdd2d588ecdb9d4c152306ab8811c1ce8"
     },
     {
       "path": "references/portable/references/reports.md",

@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "skill": "agentlinkops-crm",
   "pack": "product",
-  "contractSha256": "db9b67d12d5cacb9b9889d0d30b08bd0289e986f1a7499892bdb3adc27a3b1ea",
+  "contractSha256": "c9eac4fd6708d15702f529564471acc835ac1d89b1606a55b27788bb25063a25",
   "sourceManifest": [
     {
       "path": "references/cli.md",
-      "sha256": "eae7a48e244f8e43d0356469bb9de5c34bdc1a7b7738c7da83f958aa1fbba8a0"
+      "sha256": "f6acea828ee4cc9826c45d3493adc0fda2fab51d53d7bd4d93638cf715b5dd4f"
     },
     {
       "path": "references/disavow.md",
@@ -18,7 +18,7 @@
     },
     {
       "path": "references/portable-ledger-handoff.md",
-      "sha256": "fa4c3c7efea90dd8007e5ba25e4dbb67bfafa8963d91000eb3d58da61b1d9db6"
+      "sha256": "e5b1265e4bab3453ab26e56b199f4fbc6d5f57055ce55ac7d595f6d6ceccbc81"
     },
     {
       "path": "references/reports.md",
@@ -62,7 +62,7 @@
     },
     {
       "path": "skills/agentlinkops-crm/SKILL.md",
-      "sha256": "f6a7ea7379b5c890a7c4550a1c98dad08df7268d4a99befbf299f4ae8ae2f157"
+      "sha256": "6678a33d322987c66c3d18dae7196fb0579195f56b5d508b75002a29dc1e0dec"
     },
     {
       "path": "skills/agentlinkops-crm/agents/openai.yaml",
@@ -76,7 +76,7 @@
   "members": [
     {
       "path": "SKILL.md",
-      "sha256": "9abca4a6fbacc2d0145f4c4743c9862c5777b4759b5921696807c14c28cdab5d"
+      "sha256": "08c1e6133fabfcf9bb822e3b194b29e1c028c6f36c8b3b73167766ea55029b5a"
     },
     {
       "path": "agents/openai.yaml",
@@ -84,7 +84,7 @@
     },
     {
       "path": "references/portable/references/cli.md",
-      "sha256": "74f74491f783a509fbd91ea4e575e1956b57da6be020f6c5c3356d44adeebe62"
+      "sha256": "167f90a47b324647e44383ed3bfaa5147bdde82d98805dfce75721f94c7f9377"
     },
     {
       "path": "references/portable/references/disavow.md",
@@ -96,7 +96,7 @@
     },
     {
       "path": "references/portable/references/portable-ledger-handoff.md",
-      "sha256": "0942083b6d9c0c9604623536a7e7b9c44341c7cc5bfde74fa9abdffbf2fbcf62"
+      "sha256": "ef5de93c0a4e1b3836e187dc1a635392f7cb8a72eed560b4393458985643e6b9"
     },
     {
       "path": "references/portable/references/reports.md",
@@ -278,7 +278,7 @@
       "from": "SKILL.md",
       "target": "../../references/recipes/placement-reconciliation.md",
       "kind": "optional-selected",
-      "selection": "agentlinkops agent setup --recipe placement-reconciliation"
+      "selection": "agentlinkops agent setup --client CLIENT --recipe placement-reconciliation"
     },
     {
       "from": "SKILL.md",
