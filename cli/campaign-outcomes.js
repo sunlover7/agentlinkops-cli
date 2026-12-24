@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {readTable} from './adapters/csv.js';
+import {inspectTable,namedTable} from './adapters/csv.js';
 import {recordOutreachOutcomeOutput} from '../shared/campaign-outcome-contract.js';
 
 const VERSION='agentlinkops-outcome-import-v1';
@@ -108,7 +108,9 @@ export function planOutcomeImport({projectId,provider,accountRef,rows,bindings,c
 
 export function planOutcomeCsvImport({csv,...options}){
  if(typeof csv!=='string'||Buffer.byteLength(csv)>16*1024*1024)fail('OUTCOME_EXPORT_TOO_LARGE');
- const table=readTable(csv);if(new Set(table.header).size!==table.header.length)fail('DUPLICATE_OUTCOME_HEADER');
+ const parsed=inspectTable(csv);
+ if(new Set(parsed.header).size!==parsed.header.length)fail('DUPLICATE_OUTCOME_HEADER');
+ const table=namedTable(parsed,{exactHeaders:true});
  return planOutcomeImport({...options,sourceSha256:hash(csv),rows:table.records.map(r=>r.error?{__parseError:true}:r.values)});
 }
 

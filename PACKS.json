@@ -64,7 +64,7 @@
           "kind": "optional-selected",
           "from": "skills/agentlinkops-connect/SKILL.md",
           "target": "references/recipes/",
-          "selection": "agentlinkops agent setup --recipe"
+          "selection": "agentlinkops agent setup --client CLIENT --recipe"
         }
       ],
       "externalRuntime": [
@@ -116,7 +116,7 @@
           "kind": "optional-selected",
           "from": "references/discovery-handoff.md",
           "target": "skills/agentlinkops-campaigns/SKILL.md",
-          "selection": "agentlinkops agent setup --skill agentlinkops-campaigns"
+          "selection": "agentlinkops agent setup --client CLIENT --skill agentlinkops-campaigns"
         }
       ],
       "externalRuntime": [
@@ -217,13 +217,13 @@
           "kind": "optional-selected",
           "from": "skills/agentlinkops-campaigns/SKILL.md",
           "target": "skills/agentlinkops-discovery/SKILL.md",
-          "selection": "agentlinkops agent setup --skill agentlinkops-discovery"
+          "selection": "agentlinkops agent setup --client CLIENT --skill agentlinkops-discovery"
         },
         {
           "kind": "optional-selected",
           "from": "skills/agentlinkops-campaigns/SKILL.md",
           "target": "references/recipes/qualified-campaign-handoff.md",
-          "selection": "agentlinkops agent setup --recipe qualified-campaign-handoff"
+          "selection": "agentlinkops agent setup --client CLIENT --recipe qualified-campaign-handoff"
         }
       ],
       "externalRuntime": [
@@ -336,19 +336,19 @@
           "kind": "optional-selected",
           "from": "skills/agentlinkops-crm/SKILL.md",
           "target": "references/recipes/placement-reconciliation.md",
-          "selection": "agentlinkops agent setup --recipe placement-reconciliation"
+          "selection": "agentlinkops agent setup --client CLIENT --recipe placement-reconciliation"
         },
         {
           "kind": "optional-selected",
           "from": "references/portable-ledger-handoff.md",
           "target": "references/recipes/qualified-campaign-handoff.md",
-          "selection": "agentlinkops agent setup --recipe qualified-campaign-handoff"
+          "selection": "agentlinkops agent setup --client CLIENT --recipe qualified-campaign-handoff"
         },
         {
           "kind": "optional-selected",
           "from": "references/portable-ledger-handoff.md",
           "target": "references/recipes/placement-reconciliation.md",
-          "selection": "agentlinkops agent setup --recipe placement-reconciliation"
+          "selection": "agentlinkops agent setup --client CLIENT --recipe placement-reconciliation"
         }
       ],
       "externalRuntime": [
@@ -448,13 +448,13 @@
           "kind": "optional-selected",
           "from": "skills/agentlinkops-assets/SKILL.md",
           "target": "references/recipes/sourced-linkable-asset.md",
-          "selection": "agentlinkops agent setup --recipe sourced-linkable-asset"
+          "selection": "agentlinkops agent setup --client CLIENT --recipe sourced-linkable-asset"
         },
         {
           "kind": "optional-selected",
           "from": "skills/agentlinkops-assets/SKILL.md",
           "target": "references/recipes/internal-link-improvement.md",
-          "selection": "agentlinkops agent setup --recipe internal-link-improvement"
+          "selection": "agentlinkops agent setup --client CLIENT --recipe internal-link-improvement"
         }
       ],
       "externalRuntime": [

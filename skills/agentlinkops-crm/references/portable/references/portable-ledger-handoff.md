@@ -41,8 +41,8 @@ retain the exact mapping and request, then read the destination back when author
 After a response-lost import, preserve its actual operation identity and unknown
 outcome; do not replace it with this file's operation ID or repeat a create to
 repair an artifact error. Keep monitoring facts apart from sent/replied/suppressed
-records. For additional guidance, select `agentlinkops agent setup --recipe qualified-campaign-handoff`
-or `agentlinkops agent setup --recipe placement-reconciliation` and read the selected
+records. For additional guidance, select `agentlinkops agent setup --client CLIENT --recipe qualified-campaign-handoff`
+or `agentlinkops agent setup --client CLIENT --recipe placement-reconciliation` and read the selected
 recipe. Neither is required to prepare this local file.
 
 Resolve example helper paths from the plugin root for shared references, or from

@@ -36,7 +36,7 @@ For recurring cloud changes, use the host's already connected AgentLinkOps tools
 
 Sync updates `cloud_state` on placements and preserves local status, notes and opportunity relationships. A fetch failure is not proof that a backlink disappeared. Keep `unknown`, `suspected_missing` and confirmed outcomes distinct. Read the new events and decide what action, if any, the user's agent should take; receipt of an event does not authorize sending an email.
 
-Recipes are optional. Choose `agentlinkops agent setup --recipe placement-reconciliation` before reading `../../references/recipes/placement-reconciliation.md` for an exact source and destination, retained evidence, checkpoints and optional monitoring. Removing the recipe preserves your local records and existing reconciliation process.
+Recipes are optional. Choose `agentlinkops agent setup --client CLIENT --recipe placement-reconciliation` before reading `../../references/recipes/placement-reconciliation.md` for an exact source and destination, retained evidence, checkpoints and optional monitoring. Removing the recipe preserves your local records and existing reconciliation process.
 
 For a draft-only file from an existing frozen report, read [portable ledger
 handoff](references/portable/references/portable-ledger-handoff.md). It needs explicit customer

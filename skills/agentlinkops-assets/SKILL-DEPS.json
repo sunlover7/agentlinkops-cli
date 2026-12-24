@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "skill": "agentlinkops-assets",
   "pack": "product",
-  "contractSha256": "db9b67d12d5cacb9b9889d0d30b08bd0289e986f1a7499892bdb3adc27a3b1ea",
+  "contractSha256": "c9eac4fd6708d15702f529564471acc835ac1d89b1606a55b27788bb25063a25",
   "sourceManifest": [
     {
       "path": "references/cli.md",
-      "sha256": "eae7a48e244f8e43d0356469bb9de5c34bdc1a7b7738c7da83f958aa1fbba8a0"
+      "sha256": "f6acea828ee4cc9826c45d3493adc0fda2fab51d53d7bd4d93638cf715b5dd4f"
     },
     {
       "path": "references/disavow.md",
@@ -46,7 +46,7 @@
     },
     {
       "path": "skills/agentlinkops-assets/SKILL.md",
-      "sha256": "c7a16a272103c062c1a846f4a5af23a89b5c06dacd4712bbfa3b5d68c912aed0"
+      "sha256": "601d2b7b9f0844e69812d00c5d355ade5e9e643f02bf562b90d7846b7aed27be"
     },
     {
       "path": "skills/agentlinkops-assets/agents/openai.yaml",
@@ -60,7 +60,7 @@
   "members": [
     {
       "path": "SKILL.md",
-      "sha256": "25dba1dbed4e524408dd41794eb7fb7c56c7334e3118b6b108d363534365a0d9"
+      "sha256": "ce833ed4124f55443ca69bc24ff7c41393dfd6c857e2553a6d5a4877e6b1a593"
     },
     {
       "path": "agents/openai.yaml",
@@ -68,7 +68,7 @@
     },
     {
       "path": "references/portable/references/cli.md",
-      "sha256": "74f74491f783a509fbd91ea4e575e1956b57da6be020f6c5c3356d44adeebe62"
+      "sha256": "167f90a47b324647e44383ed3bfaa5147bdde82d98805dfce75721f94c7f9377"
     },
     {
       "path": "references/portable/references/disavow.md",
@@ -221,13 +221,13 @@
       "from": "SKILL.md",
       "target": "../../references/recipes/internal-link-improvement.md",
       "kind": "optional-selected",
-      "selection": "agentlinkops agent setup --recipe internal-link-improvement"
+      "selection": "agentlinkops agent setup --client CLIENT --recipe internal-link-improvement"
     },
     {
       "from": "SKILL.md",
       "target": "../../references/recipes/sourced-linkable-asset.md",
       "kind": "optional-selected",
-      "selection": "agentlinkops agent setup --recipe sourced-linkable-asset"
+      "selection": "agentlinkops agent setup --client CLIENT --recipe sourced-linkable-asset"
     },
     {
       "from": "SKILL.md",

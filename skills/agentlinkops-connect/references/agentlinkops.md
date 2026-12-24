@@ -6,37 +6,35 @@ for links a person supplies. Your agent keeps campaign judgment, browsing, email
 records. Read this reference once per session. It is also available through `agentlinkops skill` and the `agentlinkops-connect` skill.
 
 <!-- generated:skill-version begin (npm run generate:tools) -->
-Pack version 0.6.27. 156 commands in 14 toolsets.
-This reference targets CLI 0.6.27. Check `agentlinkops --version` and local help for installed features. The hosted MCP server and `agentlinkops tools --refresh` list hosted commands; refreshing does not install newer local CLI features. Upgrade only to a version available through your chosen channel.
+Pack version 0.6.28. 158 commands in 14 toolsets.
+This reference targets CLI 0.6.28. Check `agentlinkops --version` and local help for installed features. The hosted MCP server and `agentlinkops tools --refresh` list hosted commands; refreshing does not install newer local CLI features. Upgrade only to a version available through your chosen channel.
 <!-- generated:skill-version end -->
 
 ## Install and connect (once per machine)
 
+Try a read first. Reuse only matching workspace, site and permissions.
+Stop on denied or unclear access. If disconnected, ask before setup.
+Preview one client in the project folder. For Codex, run
+
 ```bash
-npx -y agentlinkops --help          # inspect this package version's setup options
-npx -y agentlinkops agent setup     # writes the detected client's MCP entry; stores no credential
-agentlinkops agent status           # what is installed where
+npx -y agentlinkops agent status
+npx -y agentlinkops agent setup --client codex --dry-run
 ```
 
-For a specific client, pass `--client claude-code`, `--client codex`, or
-`--client cursor` to `agent setup`. Follow the [client setup and first read](https://docs.agentlinkops.com/guides/connect-mcp).
+Status checks local setup. Verify sign-in with a read.
+Substitute `claude-code` or `cursor` as needed.
+Omitting `--client` targets **all detected clients**. Some share skill files.
+Show the changes. Remove `--dry-run` only with approval.
 
-Setup installs the connection skill by default. Check installed help before
-selecting optional guidance. Verify access with a read in the client.
+Setup installs the connection skill. For that client, repeat `--skill ID` or
+`--recipe ID` as requested. `--all-skills` installs the pack. Optional recipes
+never override user instructions or authorize publishing, outreach, spending
+or provider access. Link checks need no campaign, content workflow or CRM.
 
-Add only the guidance the person chooses.
-`agentlinkops agent setup --skill ID` or `--recipe ID`, repeating the flag for several
-choices. `--all-skills` selects the complete pack. Recipes remain optional; their
-versioned procedures do not replace the person's existing instructions or authorize
-publication, outreach, spending or provider access. Checking supplied links does not
-require a campaign, content workflow or local CRM.
+`npx -y skills add https://agentlinkops.com` installs skills only. For manual
+setup, add `https://app.agentlinkops.com/mcp` as a remote HTTP server.
 
-`npx -y skills add https://agentlinkops.com` installs the product skills alone; then add
-`https://app.agentlinkops.com/mcp` as a remote HTTP MCP server in the client by hand. If the
-CLI is not installed, give the person that server URL and the next step instead of claiming
-the connection exists.
-
-Use the client's OAuth flow; [review consent](https://docs.agentlinkops.com/guides/connect-mcp). Never request passwords, codes or tokens in chat, or print credentials. Anyone can [register](https://app.agentlinkops.com/sign-up) and verify their email to create a workspace. Check the project and the scopes you were granted. Registration does not fund supplier searches.
+Use the client's OAuth flow. See [setup and first read](https://docs.agentlinkops.com/guides/connect-mcp). Never request passwords, codes or tokens in chat, or print credentials. Anyone can [register](https://app.agentlinkops.com/sign-up) and verify their email to create a workspace. Check the project and the scopes you were granted. Registration does not fund supplier searches.
 If a restricted environment returns `PILOT_ACCESS_REQUIRED`, pass on `details.next` and don't retry. With no account, the local
 check still works:
 
@@ -48,9 +46,9 @@ When the person asks to save the portable JSON result, add `--json --out FILE`
 with their chosen file path. Read the saved result before reporting its state,
 check date, coverage and evidence limits. Preserve the person's other records.
 
-REST and the CLI use a scoped API key created in **Agent > Create API key** in the
-[workspace](https://app.agentlinkops.com/app), supplied as `AGENTLINKOPS_API_KEY` in the
-environment. MCP OAuth tokens are bound to `/mcp` and are not API keys.
+For REST or CLI key access, open [AI tools and API keys](https://app.agentlinkops.com/#/access)
+under **Settings → Integrations**. Choose **Create API key** and restrict it to the websites
+you need. Supply it as `AGENTLINKOPS_API_KEY` in the environment. MCP OAuth tokens are bound to `/mcp` and are not API keys.
 
 On the default MCP view, run `whoami` to verify the workspace and grant. On CLI, `agentlinkops doctor`
 checks the origin and credential. For a private HTTPS inspection root, set
@@ -334,7 +332,7 @@ The human-readable evidence overview is
 ## Tool reference
 
 <!-- generated:skill-tools begin (npm run generate:tools; source: src/tool-registry.js) -->
-156 commands in 14 toolsets, generated from `src/tool-registry.js` (`npm run generate:tools`). Core commands include `get_workspace`, `list_projects`, `list_link_watches`, `monitor_link`, `list_events`, `get_link_summary`. The index verbs list the rest by name; `describe` is the source of truth for input schemas. Admission-gated commands: prepare_competitor_supplier_inventory, start_competitor_supplier_inventory, prepare_domain_baseline, start_domain_baseline. Starting new provider-backed work requires admission in the selected deployment; without admission these commands return a configuration error. Stored campaign and contact commands (save_prospect, list_prospects, get_prospect, update_prospect, set_prospect_monitoring, save_prospects, get_prospect_verification, get_prospect_verifications, lookup_campaign_records, quote_prospect_verifications, verify_prospects, verify_prospect, record_outreach_outcome, list_outreach_outcomes, list_contacts, save_contact, delete_contact, set_link_contact) use the contacts capability. With contacts enabled, stored-record reads and saves do not require supplier admission. One-time prospect checks follow the check allowance.
+158 commands in 14 toolsets, generated from `src/tool-registry.js` (`npm run generate:tools`). Core commands include `get_workspace`, `list_projects`, `list_link_watches`, `monitor_link`, `list_events`, `get_link_summary`. Use `describe` for inputs. Admission-gated commands: prepare_competitor_supplier_inventory, start_competitor_supplier_inventory, prepare_domain_baseline, start_domain_baseline. For provider work, without admission these commands return a configuration error. get_article_reviews, manage_article_review require contacts and article reviews. Stored campaign and contact commands (save_prospect, list_prospects, get_prospect, update_prospect, set_prospect_monitoring, save_prospects, get_prospect_verification, get_prospect_verifications, lookup_campaign_records, quote_prospect_verifications, verify_prospects, verify_prospect, record_outreach_outcome, list_outreach_outcomes, list_contacts, save_contact, delete_contact, set_link_contact) use the contacts capability. With contacts enabled, stored-record reads and saves do not require supplier admission. One-time prospect checks follow the check allowance.
 
 | Toolset | Commands | What it covers |
 | --- | --- | --- |
@@ -350,7 +348,7 @@ The human-readable evidence overview is
 | `notifications` | 6 | Email notification preferences, previews, tests and deliveries. |
 | `disavow` | 11 | Propose, review and export website disavow rules; check the copy Google holds (handoffs). |
 | `lifecycle` | 16 | Placement costs, expiry, renewals, currency and client link reports. |
-| `campaigns` | 8 | Bulk prospect saves and checks, campaign contacts and supplied outreach outcomes. |
+| `campaigns` | 10 | Bulk prospect saves and checks, campaign contacts and supplied outreach outcomes. |
 | `digests` | 2 | Own-address digest delivery history and exact retained events. |
 <!-- generated:skill-tools end -->
 

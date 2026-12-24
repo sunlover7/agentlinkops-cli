@@ -204,7 +204,7 @@ export async function doctorMain(argv = [], { cwd = process.cwd(), out = console
     if (savedConnectionMetadata) {
       checks.push({ status: 'fail', name: 'connection',
         detail: 'saved cloud metadata is present, but the CLI API connection is not configured',
-        fix: 'run `npx -y agentlinkops connect` and paste an API key from the Agent page (scripts can set AGENTLINKOPS_API_KEY instead) to verify the workspace and project. MCP clients keep their own OAuth credentials' });
+        fix: 'run `npx -y agentlinkops connect` and paste an API key from Settings → Integrations → AI tools and API keys (scripts can set AGENTLINKOPS_API_KEY instead) to verify the workspace and project. MCP clients keep their own OAuth credentials' });
     }
     checks.push({ status: 'skip', name: 'cloud', detail: savedConnectionMetadata
       ? 'CLI API origin is missing; MCP access is separate'
@@ -248,7 +248,7 @@ export async function doctorMain(argv = [], { cwd = process.cwd(), out = console
   if (!token && !connection.auth) {
     if (origin) {
       checks.push({ status: 'fail', name: 'token', detail: 'no token is set; sync and receive need one',
-        fix: 'run `npx -y agentlinkops connect` in a terminal and paste an API key from the Agent page, or supply AGENTLINKOPS_API_KEY in the environment' });
+        fix: 'run `npx -y agentlinkops connect` in a terminal and paste an API key from Settings → Integrations → AI tools and API keys, or supply AGENTLINKOPS_API_KEY in the environment' });
     } else {
       checks.push({ status: 'skip', name: 'token', detail: savedConnectionMetadata
         ? 'no CLI API key is set; MCP credentials are managed by the MCP client'

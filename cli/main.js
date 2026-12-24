@@ -101,7 +101,8 @@ ${citationUsage}  agentlinkops receive --body FILE --headers FILE   signed notif
   agentlinkops call NAME [--args JSON | --file FILE | --set PATH=VALUE ...] [--dry-run] [-y]
                                             run a cloud command (retired names still resolve)
   agentlinkops agent setup [--client ID ...] [--mode managed|readonly|autonomous|all] [--scope project|user] [--origin URL] [--dry-run]
-                                            core connection/reference and the right MCP view;
+                                            choose one client with --client ID. Omitting it targets all detected clients
+                                            preview changes with --dry-run
                                             optional --skill ID ... / --recipe ID ... / --all-skills;
                                             stores no credential unless you paste a CLI key
                                             when asked; preserves customer instructions

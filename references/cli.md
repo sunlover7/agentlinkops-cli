@@ -92,7 +92,7 @@ Local ledger commands work without an account. Cloud sync uses a separate scoped
 API key. MCP OAuth credentials stay in the MCP client and cannot authorize REST.
 
 1. Open the invited account's workspace at `https://app.agentlinkops.com/app`.
-   An owner or admin selects **Agent access > Create API key**. Choose the
+   An owner or admin selects **Settings → Integrations → AI tools and API keys → Create API key**. Choose the
    existing project and the scopes `projects:read`, `watches:read`,
    `watches:write`, `events:read`, and `exports:create`.
 2. Save the once-shown credential in the user's secret store. Supply it through
@@ -137,7 +137,7 @@ records intact.
 
 Set `AGENTLINKOPS_API_URL` to the actual service origin and
 `AGENTLINKOPS_API_KEY` using the shell's existing secure environment mechanism.
-Create the scoped credential in **Agent access > Create API key** as described
+Create the scoped credential in **Settings → Integrations → AI tools and API keys → Create API key** as described
 [above](#connect-the-ledger-cli-to-an-existing-project). For this read-only event
 sync, select `events:read` and the projects whose events the CRM should receive.
 This toolkit does not bundle credentials or create an account. Never paste keys into chat or command-line arguments.

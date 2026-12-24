@@ -17,11 +17,11 @@ Use the customer's chosen source, editorial and review process. Selecting a reci
 When a separately qualified content pack is available and the customer chooses it, point `--pack` at its installed skills directory and select the required stages. `CONTENT_SKILLS_DIR` below means that customer-selected local directory, not a download URL:
 
 ```sh
-agentlinkops agent setup --pack "$CONTENT_SKILLS_DIR" --skill source-cited-content-builder --skill source-cited-humanizer --skill content-defingerprinting --skill internal-linking-optimizer --skill pre-publish-review
+agentlinkops agent setup --client CLIENT --pack "$CONTENT_SKILLS_DIR" --skill source-cited-content-builder --skill source-cited-humanizer --skill content-defingerprinting --skill internal-linking-optimizer --skill pre-publish-review
 ```
 
 Read the selected skills and follow their own rules, including the separate editorial pass and final-text scan. Keep reviews tied to the actual revision and message or page format. A missing or unrun required review leaves that review incomplete; recipe selection, installation or a green build does not pass it. Installing an optional pack alone does not configure AgentLinkOps MCP or sign in to an account.
 
 ## Optional continuations
 
-Use the customer's own next-step process, or select a packaged continuation separately. Choose `agentlinkops agent setup --recipe placement-reconciliation` before reading [placement reconciliation](placement-reconciliation.md), or `agentlinkops agent setup --recipe site-context-brief` before reading the [site brief](site-context-brief.md). A catalog entry or link does not establish that the recipe is installed.
+Use the customer's own next-step process, or select a packaged continuation separately. Choose `agentlinkops agent setup --client CLIENT --recipe placement-reconciliation` before reading [placement reconciliation](placement-reconciliation.md), or `agentlinkops agent setup --client CLIENT --recipe site-context-brief` before reading the [site brief](site-context-brief.md). A catalog entry or link does not establish that the recipe is installed.

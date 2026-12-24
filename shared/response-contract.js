@@ -6,6 +6,8 @@ import {chronologyResponse,assuranceResponse} from './monitoring-read-contract.j
 import {lifecycleOutput} from './lifecycle-contract.js';
 import {contactResponses} from './contact-record-contract.js';
 import {participationResponses} from './campaign-participation-contract.js';
+import {placementPage,placementChange} from './placement-review-contract.js';
+import {articleReviewPage} from './article-review-contract.js';
 import {prospectResponses} from './campaign-prospect-contract.js';
 import {campaignOutcomeResponses} from './campaign-outcome-contract.js';
 import {searchConnectionsResponse,searchRowsResponse,searchSyncResponse,searchPropertiesResponse,searchStartResponse,searchConnection,searchImportResponse} from './search-connection-contract.js';
@@ -58,13 +60,20 @@ export const candidateMonitoringResponse=z.looseObject({
 // The registry, both CLI transports and documented responses use the same campaign contracts.
 // Discovery permissions are still enforced by the server, independently of response validation.
 export const campaignResponses = Object.freeze({
+  get_article_reviews:articleReviewPage, manage_article_review:articleReviewPage,
   ...contactResponses, ...prospectResponses, ...campaignOutcomeResponses, ...participationResponses,
+});
+
+// Placement disputes have a release gate independent of the contacts capability.
+export const placementReviewResponses = Object.freeze({
+  get_placement_reviews:placementPage, manage_placement_review:placementChange,
 });
 
 /** Network boundary shared by the console and command adapters. Unknown fields survive evolution. */
 export function restResponseContract(path,method='GET') {
   const command=path.split('?')[0].match(/^\/v1\/commands\/([^/]+)$/)?.[1];
   if(method==='POST' && Object.hasOwn(campaignResponses,command))return campaignResponses[command];
+  if(method==='POST' && Object.hasOwn(placementReviewResponses,command))return placementReviewResponses[command];
   if(/^\/v1\/projects\/[^/]+\/classification-metadata(?:\/(definitions|settings|occurrences))?(?:\?|$)/.test(path))return method==='GET'?(path.split('?')[0].endsWith('/occurrences')?classificationMetadataOccurrenceResponse:classificationMetadataResponse):classificationMetadataWriteResponse;
   if(/^\/v1\/watches\/[^/]+\/classification\/history(?:\?|$)/.test(path))return classificationHistoryResponse;
   if(/^\/v1\/watches\/[^/]+\/classification\/quote(?:\?|$)/.test(path))return classificationQuoteResponse;

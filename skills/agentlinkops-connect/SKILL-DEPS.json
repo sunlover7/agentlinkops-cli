@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "skill": "agentlinkops-connect",
   "pack": "product",
-  "contractSha256": "db9b67d12d5cacb9b9889d0d30b08bd0289e986f1a7499892bdb3adc27a3b1ea",
+  "contractSha256": "c9eac4fd6708d15702f529564471acc835ac1d89b1606a55b27788bb25063a25",
   "sourceManifest": [
     {
       "path": "skills/agentlinkops-connect/SKILL.md",
-      "sha256": "3716914264fe0f8297c23603a03cf99f0e40b3bdfcf128668cbb608f2bd190e4"
+      "sha256": "7132194778c789a58af1a7ca439d23eb2dec671d229026b07f961c652d6027bb"
     },
     {
       "path": "skills/agentlinkops-connect/agents/openai.yaml",
@@ -14,7 +14,7 @@
     },
     {
       "path": "skills/agentlinkops-connect/references/agentlinkops.md",
-      "sha256": "e21d592a4fb939f2897d617a5cdcf2d4f5c34be5f6d44de8ee3aaa1f8bb8e22e"
+      "sha256": "6e0701c2dc8330f8aa4d1b298bc8aea0af5efb0890acc8b3e514db47c3922974"
     },
     {
       "path": "skills/agentlinkops-connect/references/placement-workflows.md",
@@ -24,7 +24,7 @@
   "members": [
     {
       "path": "SKILL.md",
-      "sha256": "3716914264fe0f8297c23603a03cf99f0e40b3bdfcf128668cbb608f2bd190e4"
+      "sha256": "7132194778c789a58af1a7ca439d23eb2dec671d229026b07f961c652d6027bb"
     },
     {
       "path": "agents/openai.yaml",
@@ -32,7 +32,7 @@
     },
     {
       "path": "references/agentlinkops.md",
-      "sha256": "e21d592a4fb939f2897d617a5cdcf2d4f5c34be5f6d44de8ee3aaa1f8bb8e22e"
+      "sha256": "6e0701c2dc8330f8aa4d1b298bc8aea0af5efb0890acc8b3e514db47c3922974"
     },
     {
       "path": "references/placement-workflows.md",
@@ -49,13 +49,13 @@
       "from": "SKILL.md",
       "target": "../../references/recipes/",
       "kind": "optional-selected",
-      "selection": "agentlinkops agent setup --recipe"
+      "selection": "agentlinkops agent setup --client CLIENT --recipe"
     },
     {
       "from": "SKILL.md",
       "target": "../../references/recipes/site-context-brief.md",
       "kind": "optional-selected",
-      "selection": "agentlinkops agent setup --recipe"
+      "selection": "agentlinkops agent setup --client CLIENT --recipe"
     },
     {
       "from": "SKILL.md",

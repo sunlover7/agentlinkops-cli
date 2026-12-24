@@ -3,6 +3,11 @@
 All notable changes to the `agentlinkops` package are recorded here. The version follows the
 plugin manifests in `.claude-plugin/` and `.codex-plugin/`.
 
+## 0.6.28
+
+- Review access requests and create keys in **Settings → Integrations → AI tools and API keys**.
+- The CLI now lists `get_article_reviews` and `manage_article_review` for Campaigns. An authorized assistant still needs to pick up each request.
+
 ## 0.6.27
 
 - [Create an account](https://app.agentlinkops.com/sign-up) and verify your email to create a workspace. You can import a list or monitor one link you already know. Review the schedule and allowance before confirming.

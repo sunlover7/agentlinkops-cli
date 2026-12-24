@@ -27,6 +27,42 @@ test('the reader handles what spreadsheets actually write', () => {
   assert.equal(normalizeHeader('Referring page URL'), normalizeHeader('referring_page_url'));
 });
 
+test('duplicate headings stop the file before its cells are keyed by name', () => {
+  for (const [header, positions] of [
+    ['source_url,source_url,target_url', '1 and 2'],
+    ['source_url,target_url," Source / URL "', '1 and 3'],
+    ['source_url,target_url,private note,Private_Note', '3 and 4'],
+  ]) {
+    assert.throws(() => readTable('\uFEFF\r\n' + header + '\r\nnot,a,row\r\n'), error =>
+      error instanceof CsvError && error.line === 2 && error.message.includes('Columns ' + positions)
+        && !/private|not,a,row/i.test(error.message));
+  }
+  const table = readTable('source_url,,target_url,\nx,,y,');
+  assert.deepEqual(table.records[0].values, {source_url: 'x', target_url: 'y'});
+});
+
+test('neither destination wins by column order, explicit mapping or supplier detection', async t => {
+  const a = 'https://a.example.org/plan', b = 'https://b.example.org/plan';
+  const path = await file(t, 'disputed.csv', '');
+  const target = 'b.example.org';
+  for (const name of ['target_url', ' target_url ', 'Target URL', 'TARGET-URL']) {
+    for (const pair of [[a, b], [b, a]]) {
+      const original = `source_url,target_url,"${name}"\r\nhttps://editor.example.net/post,${pair.join(',')}\r\n`;
+      await writeFile(path, original);
+      const output = [], errors = [];
+      const code = await main(['import', path, '--target', target, '--map', 'source=source_url,target=target_url', '--json'],
+        { cwd: dirname(path), env: {}, out: line => output.push(line), err: line => errors.push(line) });
+      assert.equal(code, 2);
+      assert.deepEqual(output, []);
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /^line 1: Columns 2 and 3 .*corrected export/);
+      assert.deepEqual(await readImport(path, { supplier: 'semrush', target }), { error: errors[0] });
+      assert.equal(await readFile(path, 'utf8'), original);
+    }
+  }
+  assert.deepEqual(await readdir(dirname(path)), ['disputed.csv']);
+});
+
 test('a short row is reported, not padded', async () => {
   const table = readTable('a,b,c\n1,2,3\n4,5\n\n6,7,8\n');
   assert.equal(table.records.length, 3);
